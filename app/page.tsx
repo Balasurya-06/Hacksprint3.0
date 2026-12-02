@@ -24,6 +24,12 @@ const heroStats = [
   { num: "100+", label: "Projects" },
 ];
 
+const prizePlaces = [
+  { number: "01", place: "1st Place" },
+  { number: "02", place: "2nd Place" },
+  { number: "03", place: "3rd Place" },
+];
+
 /* Sponsors shown along the bottom of the hero. */
 const heroSponsors = [
   { src: "/Sponsor/_Dark.png", alt: "Devfolio", w: 436, h: 144 },
@@ -190,6 +196,37 @@ export default function Home() {
       {/* ── TRACKS ── */}
       <section id="tracks" style={{ scrollMarginTop: "80px" }}>
         <TracksPage />
+      </section>
+
+      {/* ── PRIZE POOL ── */}
+      <section id="home-prizes" className="home-prizes" aria-labelledby="home-prizes-title">
+        <div className="home-prizes-inner">
+          <div className="home-prizes-copy">
+            <p className="home-prizes-kicker">PRIZES &amp; REWARDS</p>
+            <h2 id="home-prizes-title" className="home-prizes-title">
+              ₹1 LAKH{" "}
+              <span>UP FOR GRABS</span>
+            </h2>
+            <p className="home-prizes-description">
+              Compete for ₹1 lakh worth of prizes and rewards. Exact prizes for
+              the top three places will be announced soon.
+            </p>
+            <Link href="/prizes" className="hs-btn hs-btn--ghost home-prizes-link">
+              Explore all prizes <span aria-hidden="true">↗</span>
+            </Link>
+          </div>
+          <div className="home-prizes-list" aria-label="Top three prize announcements">
+            {prizePlaces.map((prize) => (
+              <article className="home-prize-place" key={prize.number}>
+                <span className="home-prize-number">{prize.number}</span>
+                <div>
+                  <h3>{prize.place}</h3>
+                  <p>Prize details announced soon</p>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
       </section>
 
       {/* ── TIMELINE ── */}

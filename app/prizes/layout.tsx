@@ -4,7 +4,7 @@ export const metadata = pageMetadata({
   path: "/prizes",
   title: "Prizes & Rewards – HackSprint 3.0",
   description:
-    "Prizes, rewards and recognition at HackSprint 3.0 — India’s biggest national-level student hackathon 2027 at KAHE, Coimbatore. Prize details announced soon.",
+    "Explore ₹1 lakh worth of prizes and rewards at HackSprint 3.0. Exact prizes for 1st, 2nd and 3rd place will be announced soon.",
   keywords: [
     "hackathon prizes",
     "hackathon cash prize India",

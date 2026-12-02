@@ -12,23 +12,23 @@ export const ogImage = {
   url: "/og.png",
   width: 1200,
   height: 630,
-  alt: "HACKSPRINT 3.0 — India’s biggest national-level student hackathon, Feb 5–6, 2027, KAHE Coimbatore, Tamil Nadu",
+  alt: "HackSprint 3.0 national-level student hackathon in Coimbatore, Tamil Nadu, February 5–6, 2027",
 };
 
-/* Phrases people actually search for — shared by every page. */
+/* Focused event and location terms shared across route metadata. */
 export const coreKeywords = [
   "HackSprint 3.0",
   "HackSprint 2027",
-  "hacksprint.tech",
-  "national level hackathon 2027",
-  "national level hackathon in India",
-  "biggest hackathon in India 2027",
-  "best hackathon in India 2027",
-  "top hackathon in India",
+  "India's biggest student hackathon 2027",
+  "national-level student hackathon India",
   "hackathon in Tamil Nadu 2027",
   "hackathon in Coimbatore 2027",
-  "student hackathon 2027",
-  "36 hour hackathon",
+  "HackSprint 3.0 registration",
+  "register for HackSprint 2027",
+  "student hackathon registration India",
+  "free hackathon registration",
+  "36-hour hackathon",
+  "KAHE hackathon",
 ];
 
 type PageSeo = {

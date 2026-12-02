@@ -92,6 +92,7 @@ export default function Footer() {
             <div className="contelas-nav-col">
               <Link href="/#tracks" className="contelas-nav-link">Challenge Tracks</Link>
               <Link href="/#faq" className="contelas-nav-link">FAQ</Link>
+              <Link href="/guidelines" className="contelas-nav-link">Participant Guidelines</Link>
               <Link href="/prizes" className="contelas-nav-link">Prizes</Link>
               <Link href="/why-sponsor-us" className="contelas-nav-link">Why Sponsor Us</Link>
               <Link href="/#registration" className="contelas-nav-link">Registration</Link>

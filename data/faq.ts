@@ -40,7 +40,7 @@ export const faqs: QA[] = [
   },
   {
     q: "What is the team size?",
-    a: "Teams must have 3 to 5 members.",
+    a: "Teams must have 2 to 5 members.",
     keywords: ["team size", "team", "members", "how many", "solo", "alone", "individual", "group"],
   },
   {
@@ -98,7 +98,7 @@ export const chatbotOnly: QA[] = [
   /* ── The event, in depth ── */
   {
     q: "Tell me everything about HackSprint 3.0",
-    a: "HackSprint 3.0 is a 36-hour national-level student hackathon by the Department of CSE and the Metaverse Students Association at KAHE, Coimbatore. How it works: register your team of 3–5 on Devfolio (free) between Nov 8 and Dec 28, 2026 and submit your idea → finalized teams are announced on Jan 4, 2027 → the 36-hour on-campus finale runs on Feb 5–6, 2027. Pick one of 5 tracks: AgroTech, EduTech, MedTech, WildVision Tech or Open Innovation. Shortlisted teams get food and accommodation during the finale.",
+    a: "HackSprint 3.0 is a 36-hour national-level student hackathon by the Department of CSE and the Metaverse Students Association at KAHE, Coimbatore. How it works: register your team of 2–5 on Devfolio (free) between Nov 8 and Dec 28, 2026 and submit your idea → finalized teams are announced on Jan 4, 2027 → the 36-hour on-campus finale runs on Feb 5–6, 2027. Pick one of 5 tracks: AgroTech, EduTech, MedTech, WildVision Tech or Open Innovation. Shortlisted teams get food and accommodation during the finale.",
     keywords: ["overview", "everything", "full details", "complete details", "details", "explain", "summary", "info", "information", "what is this", "about hacksprint", "tell me about", "about the event", "hacksprint 3.0"],
     links: [
       { label: "Apply on Devfolio", href: DEVFOLIO },
@@ -167,7 +167,7 @@ export const chatbotOnly: QA[] = [
   /* ── Participating ── */
   {
     q: "Can beginners participate?",
-    a: "Yes. Beginners and first-time hackathon participants are welcome. Form a team of 3 to 5 college students, choose a track, and start with a problem you understand.",
+    a: "Yes. Beginners and first-time hackathon participants are welcome. Form a team of 2 to 5 college students, choose a track, and start with a problem you understand.",
     keywords: ["beginner", "beginners", "first time", "new to hackathon", "experience", "no experience", "fresher"],
   },
   {
@@ -252,6 +252,6 @@ export const chatbotText = {
   greeting:
     "Hi! I’m Sprinty, your HackSprint 3.0 assistant. HackSprint 3.0 is a free-to-register, 36-hour national student hackathon at KAHE, Coimbatore — registration closes Dec 28, 2026 and the finale is on Feb 5–6, 2027. Ask me anything: tracks, teams, fees, venue, judging, prizes…",
   fallback:
-    "I didn’t quite get that, but here’s the short version: register your team of 3–5 on Devfolio (free) by Dec 28, 2026 → finalists announced Jan 4, 2027 → 36-hour finale on Feb 5–6, 2027 at KAHE, Coimbatore. Try asking about tracks, fees, venue, judging or prizes — or call the organizers at 95970 75831 / 73732 50006.",
+    "I didn’t quite get that, but here’s the short version: register your team of 2–5 on Devfolio (free) by Dec 28, 2026 → finalists announced Jan 4, 2027 → 36-hour finale on Feb 5–6, 2027 at KAHE, Coimbatore. Try asking about tracks, fees, venue, judging or prizes — or call the organizers at 95970 75831 / 73732 50006.",
   suggestions: ["Tell me everything", "Timeline?", "What are the tracks?", "How do I register?", "Is there a fee?", "How do I reach the venue?"],
 };
