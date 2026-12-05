@@ -5,6 +5,7 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ChatBot from "@/components/ChatBot";
 import PauseOffscreenAnimations from "@/components/PauseOffscreenAnimations";
+import { Analytics } from "@vercel/analytics/next";
 
 import { faqs } from "@/data/faq";
 
@@ -317,6 +318,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Footer />
         <ChatBot />
         <PauseOffscreenAnimations />
+        <Analytics />
       </body>
     </html>
   );
