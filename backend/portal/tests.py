@@ -1,0 +1,460 @@
+import json
+from datetime import datetime, timedelta, timezone as dt_timezone
+import re
+
+from django.contrib.auth import get_user_model
+from django.core import mail
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client, TestCase, override_settings
+from django.utils import timezone
+
+from .models import CollegeReceipt, EntryPass, Member, PaymentSubmission, SiteConfig, Team
+
+SECRET = "test-proxy-secret-0123456789-abcdefghijklmnop"
+H = {"HTTP_X_HS_PROXY_SECRET": SECRET}
+
+
+@override_settings(PROXY_SHARED_SECRET=SECRET, HS_RESULTS_REVEAL_AT=datetime(2026, 1, 1, tzinfo=dt_timezone.utc))
+class Base(TestCase):
+    def setUp(self):
+        cache.clear()
+        cfg = SiteConfig.load()
+        cfg.payments_open = True
+        cfg.results_published = True
+        cfg.team_edits_open = True  # organiser has allowed lead edits (off by default)
+        cfg.save()
+        self.team = Team.objects.create(code="HS3-T001", name="Viagra Coders")
+        self.lead = Member.objects.create(team=self.team, name="Arun Kumar", email="arun@example.com", phone="9876543210", is_leader=True)
+        self.m2 = Member.objects.create(team=self.team, name="Bala", email="bala@example.com", phone="9876500000")
+        self.admin = get_user_model().objects.create_superuser("organiser", "o@example.com", "a-very-long-password-123")
+        self.vol = get_user_model().objects.create_user("gate1", "g@example.com", "another-long-password-123", is_staff=True)
+
+    # helpers
+    def c(self, csrf=False):
+        return Client(enforce_csrf_checks=csrf, **H)
+
+    def post(self, client, url, data=None, method="post"):
+        return getattr(client, method)(url, data=json.dumps(data or {}), content_type="application/json")
+
+    def login_member(self, email):
+        client = self.c()
+        mail.outbox.clear()
+        r = self.post(client, "/api/auth/request-code", {"email": email})
+        self.assertEqual(r.status_code, 200)
+        code = re.search(r"\b(\d{6})\b", mail.outbox[-1].subject).group(1)
+        r = self.post(client, "/api/auth/verify-code", {"email": email, "code": code})
+        self.assertEqual(r.status_code, 200, r.content)
+        return client
+
+    def login_staff(self, username="organiser", password="a-very-long-password-123"):
+        client = self.c()
+        if username == "organiser":  # admins log in by emailed code (tested in AdminEmailCodeTests)
+            client.force_login(self.admin)
+            return client
+        r = self.post(client, "/api/admin/login", {"username": username, "password": password})
+        self.assertEqual(r.status_code, 200, r.content)
+        return client
+
+
+class GateAndCsrfTests(Base):
+    def test_direct_backend_access_refused(self):
+        self.assertEqual(Client().get("/api/results").status_code, 403)
+        self.assertEqual(Client().get("/api/health").status_code, 200)
+
+    def test_csrf_enforced(self):
+        client = self.c(csrf=True)
+        r = self.post(client, "/api/auth/request-code", {"email": "arun@example.com"})
+        self.assertEqual(r.status_code, 403)
+        client.get("/api/session")
+        token = client.cookies["hs_csrf"].value
+        r = client.post("/api/auth/request-code", data=json.dumps({"email": "arun@example.com"}), content_type="application/json", HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(r.status_code, 200)
+
+    def test_results_only_when_published(self):
+        cfg = SiteConfig.load()
+        cfg.results_published = False
+        cfg.save()
+        self.assertEqual(self.c().get("/api/results").json()["shortlisted"], [])
+        cfg.results_published = True
+        cfg.save()
+        data = self.c().get("/api/results").json()
+        self.assertEqual(data["shortlisted"][0]["name"], "Viagra Coders")
+        self.assertNotIn("arun@example.com", json.dumps(data))
+
+
+class LoginTests(Base):
+    def test_unknown_email_gets_same_answer_and_no_mail(self):
+        r = self.post(self.c(), "/api/auth/request-code", {"email": "nobody@example.com"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_code_resend_rate_limited(self):
+        client = self.c()
+        for _ in range(3):
+            self.assertEqual(self.post(client, "/api/auth/request-code", {"email": "arun@example.com"}).status_code, 200)
+        self.assertEqual(self.post(client, "/api/auth/request-code", {"email": "arun@example.com"}).status_code, 429)
+
+    def test_wrong_codes_burn_the_code(self):
+        client = self.c()
+        self.post(client, "/api/auth/request-code", {"email": "arun@example.com"})
+        good = re.search(r"\b(\d{6})\b", mail.outbox[-1].subject).group(1)
+        bad = "000000" if good != "000000" else "111111"
+        for _ in range(5):
+            self.assertEqual(self.post(client, "/api/auth/verify-code", {"email": "arun@example.com", "code": bad}).status_code, 400)
+        self.assertEqual(self.post(client, "/api/auth/verify-code", {"email": "arun@example.com", "code": good}).status_code, 400)
+
+    def test_dashboard_and_prefilled_payment_link(self):
+        client = self.login_member("arun@example.com")
+        data = client.get("/api/me").json()
+        self.assertEqual(data["me"]["name"], "Arun Kumar")
+        self.assertIn("email=arun%40example.com", data["payment_url"])
+        self.assertIn("name=Arun+Kumar", data["payment_url"])
+
+    def test_member_does_not_see_teammate_contacts(self):
+        client = self.login_member("bala@example.com")
+        members = client.get("/api/me").json()["team"]["members"]
+        lead = next(m for m in members if m["is_leader"])
+        self.assertNotIn("email", lead)
+
+    def test_logged_out_is_401(self):
+        self.assertEqual(self.c().get("/api/me").status_code, 401)
+
+
+class PaymentFlowTests(Base):
+    def test_full_flow_submit_verify_pass_checkin(self):
+        arun = self.login_member("arun@example.com")
+        r = self.post(arun, "/api/me/payment", {"transaction_id": "pay_ABCDEF12345678"})
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["me"]["payment_status"], "pending")
+        self.assertEqual(arun.get("/api/me/pass").status_code, 403)
+        # Same txn by someone else is refused, and a second claim by Arun too.
+        bala = self.login_member("bala@example.com")
+        self.assertEqual(self.post(bala, "/api/me/payment", {"transaction_id": "pay_ABCDEF12345678"}).status_code, 409)
+        self.assertEqual(self.post(arun, "/api/me/payment", {"transaction_id": "pay_ZZZZZZ12345678"}).status_code, 409)
+
+        admin = self.login_staff()
+        sub = PaymentSubmission.objects.get(member=self.lead)
+        mail.outbox.clear()
+        self.assertEqual(self.post(admin, f"/api/admin/payments/{sub.id}/verify").status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        p = arun.get("/api/me/pass").json()
+        self.assertEqual(p["team_code"], "HS3-T001")
+
+        gate = self.login_staff("gate1", "another-long-password-123")
+        # Volunteers need check-in opened, and can't see payments.
+        self.assertEqual(self.post(gate, "/api/admin/checkin", {"code": p["code"]}).status_code, 403)
+        self.assertEqual(gate.get("/api/admin/payments").status_code, 403)
+        cfg = SiteConfig.load()
+        cfg.checkin_open = True
+        cfg.save()
+        self.assertEqual(self.post(gate, "/api/admin/checkin", {"code": p["code"]}).json()["result"], "valid")
+        self.assertEqual(self.post(gate, "/api/admin/checkin", {"code": p["code"], "commit": True}).json()["result"], "checked_in")
+        self.assertEqual(self.post(gate, "/api/admin/checkin", {"code": p["code"], "commit": True}).json()["result"], "already")
+        self.assertEqual(self.post(gate, "/api/admin/checkin", {"code": "HS3-NOPE"}).json()["result"], "invalid")
+        # Undo is refused once the pass was used.
+        self.assertEqual(self.post(admin, f"/api/admin/payments/{sub.id}/reopen").status_code, 409)
+
+    def test_reject_then_resubmit(self):
+        arun = self.login_member("arun@example.com")
+        self.post(arun, "/api/me/payment", {"transaction_id": "pay_WRONG1234567"})
+        admin = self.login_staff()
+        sub = PaymentSubmission.objects.get(member=self.lead)
+        self.assertEqual(self.post(admin, f"/api/admin/payments/{sub.id}/reject", {"reason": "Not in college list"}).status_code, 200)
+        self.assertEqual(Member.objects.get(pk=self.lead.pk).payment_status, "rejected")
+        r = self.post(arun, "/api/me/payment", {"transaction_id": "pay_RIGHT1234567"})
+        self.assertEqual(r.status_code, 200)
+
+    def test_payments_closed(self):
+        cfg = SiteConfig.load()
+        cfg.payments_open = False
+        cfg.save()
+        arun = self.login_member("arun@example.com")
+        self.assertEqual(self.post(arun, "/api/me/payment", {"transaction_id": "pay_ABCDEF12345678"}).status_code, 403)
+
+    def test_bad_txn_format(self):
+        arun = self.login_member("arun@example.com")
+        self.assertEqual(self.post(arun, "/api/me/payment", {"transaction_id": "<script>"}).status_code, 400)
+
+    def test_receipt_import_and_bulk_verify(self):
+        arun = self.login_member("arun@example.com")
+        self.post(arun, "/api/me/payment", {"transaction_id": "pay_GOOD12345678"})
+        bala = self.login_member("bala@example.com")
+        self.post(bala, "/api/me/payment", {"transaction_id": "pay_UNKNOWN12345"})
+        admin = self.login_staff()
+        csv_bytes = b"Report title\n\nPayment ID,Amount,Status,Email,Contact\npay_GOOD12345678,300.00,captured,arun@example.com,+919876543210\npay_OTHER1234567,300,captured,x@example.com,999\n"
+        r = admin.post("/api/admin/receipts/import", {"file": SimpleUploadedFile("college.csv", csv_bytes, "text/csv")})
+        self.assertEqual(r.json()["created"], 2, r.content)
+        pays = {p["transaction_id"]: p for p in admin.get("/api/admin/payments").json()["payments"]}
+        self.assertTrue(pays["pay_GOOD12345678"]["match"]["exact"])
+        self.assertTrue(pays["pay_GOOD12345678"]["match"]["email_match"])
+        self.assertFalse(pays["pay_UNKNOWN12345"]["match"]["found"])
+        self.assertEqual(self.post(admin, "/api/admin/payments/verify-exact", {}).status_code, 400)
+        r = self.post(admin, "/api/admin/payments/verify-exact", {"confirm": True})
+        self.assertEqual(r.json()["verified"], 1)
+        self.assertEqual(Member.objects.get(pk=self.m2.pk).payment_status, "pending")
+        self.assertTrue(EntryPass.objects.filter(member=self.lead).exists())
+        self.assertEqual(CollegeReceipt.objects.count(), 2)
+
+
+class TeamEditTests(Base):
+    def test_lead_can_replace_member_and_old_session_ends(self):
+        bala = self.login_member("bala@example.com")
+        arun = self.login_member("arun@example.com")
+        r = self.post(arun, f"/api/me/team/members/{self.m2.id}", {"name": "Charan", "email": "charan@example.com", "phone": "9000000000"}, "patch")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(bala.get("/api/me").status_code, 401)
+        self.login_member("charan@example.com")
+
+    def test_non_lead_cannot_edit(self):
+        bala = self.login_member("bala@example.com")
+        r = self.post(bala, f"/api/me/team/members/{self.lead.id}", {"name": "X", "email": "x@example.com", "phone": "9000000000"}, "patch")
+        self.assertEqual(r.status_code, 403)
+
+    def test_paid_member_locked_and_team_size_cap(self):
+        bala = self.login_member("bala@example.com")
+        self.post(bala, "/api/me/payment", {"transaction_id": "pay_BALA12345678"})
+        arun = self.login_member("arun@example.com")
+        self.assertEqual(self.post(arun, f"/api/me/team/members/{self.m2.id}", method="delete").status_code, 409)
+        for i in range(3):
+            r = self.post(arun, "/api/me/team/members", {"name": f"New {i}", "email": f"n{i}@example.com", "phone": "9000000000"})
+            self.assertEqual(r.status_code, 200, r.content)
+        r = self.post(arun, "/api/me/team/members", {"name": "Sixth", "email": "six@example.com", "phone": "9000000000"})
+        self.assertEqual(r.status_code, 409)
+
+    def test_cannot_touch_other_team(self):
+        other = Team.objects.create(code="HS3-T002", name="Other")
+        x = Member.objects.create(team=other, name="Xavier", email="xavier@example.com", is_leader=True)
+        arun = self.login_member("arun@example.com")
+        r = self.post(arun, f"/api/me/team/members/{x.id}", {"name": "Hacked", "email": "h@example.com", "phone": "9000000000"}, "patch")
+        self.assertEqual(r.status_code, 404)
+
+
+class AdminTests(Base):
+    def test_staff_login_lockout(self):
+        client = self.c()
+        for _ in range(6):
+            self.assertEqual(self.post(client, "/api/admin/login", {"username": "gate1", "password": "wrong"}).status_code, 401)
+        r = self.post(client, "/api/admin/login", {"username": "gate1", "password": "another-long-password-123"})
+        self.assertEqual(r.status_code, 429)
+
+    def test_admin_cannot_log_in_with_password(self):
+        client = self.c()
+        r = self.post(client, "/api/admin/login", {"username": "organiser", "password": "a-very-long-password-123"})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(client.get("/api/admin/me").status_code, 401)
+
+    def test_participant_cannot_use_admin_api(self):
+        arun = self.login_member("arun@example.com")
+        self.assertEqual(arun.get("/api/admin/teams").status_code, 401)
+
+    def test_team_import_dry_run_and_commit(self):
+        admin = self.login_staff()
+        csv_bytes = (
+            b"Team Name,Member Name,Email,Phone,Role,College\n"
+            b"Rocket,Ravi,ravi@example.com,9876500001,Lead,KAHE\n"
+            b"Rocket,Ramya,ramya@example.com,9876500002,Member,KAHE\n"
+            b"Solo,Sam,sam@example.com,9876500003,,PSG\n"
+        )
+        r = admin.post("/api/admin/teams/import", {"file": SimpleUploadedFile("t.csv", csv_bytes), "dry_run": "1"})
+        self.assertEqual(r.json()["teams"], 2, r.content)
+        self.assertEqual(Team.objects.count(), 1)
+        r = admin.post("/api/admin/teams/import", {"file": SimpleUploadedFile("t.csv", csv_bytes)})
+        self.assertTrue(r.json()["committed"])
+        rocket = Team.objects.get(name="Rocket")
+        self.assertEqual(rocket.members.get(is_leader=True).name, "Ravi")
+        self.assertTrue(Member.objects.get(email="sam@example.com").is_leader)
+        # Re-importing the same file is refused (duplicates), nothing written.
+        r = admin.post("/api/admin/teams/import", {"file": SimpleUploadedFile("t.csv", csv_bytes)})
+        self.assertEqual(r.status_code, 422)
+
+    def test_export_is_csv_injection_safe(self):
+        self.lead.name = "=HYPERLINK(1)"
+        self.lead.save()
+        admin = self.login_staff()
+        body = admin.get("/api/admin/export/members.csv").content.decode("utf-8")
+        self.assertIn("'=HYPERLINK(1)", body)
+
+    def test_record_payment_for_member(self):
+        admin = self.login_staff()
+        r = self.post(admin, f"/api/admin/members/{self.m2.id}/record-payment", {"transaction_id": "pay_CASH12345678"})
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(Member.objects.get(pk=self.m2.pk).payment_status, "verified")
+
+    def test_stats_and_config(self):
+        admin = self.login_staff()
+        self.assertEqual(admin.get("/api/admin/stats").json()["members"]["total"], 2)
+        r = self.post(admin, "/api/admin/config", {"payment_link": "http://evil.example.com"}, "patch")
+        self.assertEqual(r.status_code, 400)
+        r = self.post(admin, "/api/admin/config", {"payment_deadline": "2026-12-20T23:59", "announcement": "Hi"}, "patch")
+        self.assertEqual(r.status_code, 200, r.content)
+
+
+class CoordinatorAndRulesTests(Base):
+    def make_coordinator(self, perms):
+        admin = self.login_staff()
+        r = self.post(admin, "/api/admin/staff", {"username": "coord1", "display_name": "Coord", "password": "coordinator-pass-123", "permissions": perms})
+        self.assertEqual(r.status_code, 201, r.content)
+        return admin, self.login_staff("coord1", "coordinator-pass-123")
+
+    def test_payment_only_coordinator(self):
+        arun = self.login_member("arun@example.com")
+        self.post(arun, "/api/me/payment", {"transaction_id": "pay_COORD1234567"})
+        admin, coord = self.make_coordinator(["payments"])
+        me = coord.get("/api/admin/me").json()["user"]
+        self.assertEqual(me["role"], "coordinator")
+        self.assertEqual(me["permissions"], ["payments"])
+        sub = PaymentSubmission.objects.get(member=self.lead)
+        self.assertEqual(self.post(coord, f"/api/admin/payments/{sub.id}/verify").status_code, 200)
+        # Can't undo, edit teams, change settings, manage staff, or see stats.
+        self.assertEqual(self.post(coord, f"/api/admin/payments/{sub.id}/reopen").status_code, 403)
+        self.assertEqual(self.post(coord, f"/api/admin/members/{self.m2.id}", {"name": "X", "email": "x@example.com"}, "patch").status_code, 403)
+        self.assertEqual(self.post(coord, "/api/admin/config", {"results_published": False}, "patch").status_code, 403)
+        self.assertEqual(coord.get("/api/admin/staff").status_code, 403)
+        self.assertEqual(coord.get("/api/admin/stats").status_code, 403)
+        self.assertEqual(coord.get("/api/admin/teams").status_code, 403)
+
+    def test_admin_changes_permissions_and_logs_coordinator_out(self):
+        admin, coord = self.make_coordinator(["checkin"])
+        uid = get_user_model().objects.get(username="coord1").id
+        r = self.post(admin, f"/api/admin/staff/{uid}", {"permissions": ["teams_view", "overview"]}, "patch")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(coord.get("/api/admin/me").status_code, 401)  # session ended
+        coord = self.login_staff("coord1", "coordinator-pass-123")
+        self.assertEqual(coord.get("/api/admin/teams").status_code, 200)
+        self.assertEqual(self.post(admin, f"/api/admin/staff/{uid}", {"active": False}, "patch").status_code, 200)
+        r = self.post(self.c(), "/api/admin/login", {"username": "coord1", "password": "coordinator-pass-123"})
+        self.assertEqual(r.status_code, 401)
+        # Admin accounts can't be edited from the console; weak passwords refused.
+        self.assertEqual(self.post(admin, f"/api/admin/staff/{self.admin.id}", {"active": False}, "patch").status_code, 403)
+        r = self.post(admin, "/api/admin/staff", {"username": "weak", "password": "123", "permissions": ["checkin"]})
+        self.assertEqual(r.status_code, 400)
+
+    def test_login_only_shortlisted_after_publish(self):
+        cfg = SiteConfig.load()
+        cfg.results_published = False
+        cfg.save()
+        self.post(self.c(), "/api/auth/request-code", {"email": "arun@example.com"})
+        self.assertEqual(len(mail.outbox), 0)
+        cfg.results_published = True
+        cfg.save()
+        wait = Team.objects.create(code="HS3-T009", name="Waiters", status=Team.Status.WAITLIST)
+        Member.objects.create(team=wait, name="Wait Person", email="wait@example.com", is_leader=True)
+        mail.outbox.clear()
+        self.post(self.c(), "/api/auth/request-code", {"email": "wait@example.com"})
+        self.assertEqual(len(mail.outbox), 0)
+        # A logged-in member is logged out when the team is moved off the shortlist.
+        arun = self.login_member("arun@example.com")
+        self.team.status = Team.Status.WAITLIST
+        self.team.save()
+        self.assertEqual(arun.get("/api/me").status_code, 401)
+
+    def test_team_edits_off_by_default(self):
+        cfg = SiteConfig.objects.get(pk=1)
+        cfg.team_edits_open = False
+        cfg.save()
+        arun = self.login_member("arun@example.com")
+        r = self.post(arun, f"/api/me/team/members/{self.m2.id}", {"name": "New", "email": "new@example.com", "phone": "9000000000"}, "patch")
+        self.assertEqual(r.status_code, 403)
+
+    def test_template_and_wide_import(self):
+        admin = self.login_staff()
+        r = admin.get("/api/admin/teams/template.xlsx")
+        self.assertEqual(r.status_code, 200)
+        # The template itself (with its example rows) imports cleanly.
+        up = SimpleUploadedFile("template.xlsx", r.content)
+        r = admin.post("/api/admin/teams/import", {"file": up, "dry_run": "1"})
+        self.assertEqual(r.json()["teams"], 3, r.content)
+        csv_bytes = (
+            b"Team Name,College,Track,Team Status,Lead Name,Lead Email,Lead Phone,Member 2 Name,Member 2 Email,Member 2 Phone\n"
+            b"Rocket,KAHE,AgroTech,,Ravi,ravi@example.com,9876500001,Ramya,ramya@example.com,9876500002\n"
+            b"Waity,PSG,,waitlist,Wanda,wanda@example.com,9876500003,,,\n"
+        )
+        r = admin.post("/api/admin/teams/import", {"file": SimpleUploadedFile("t.csv", csv_bytes)})
+        self.assertTrue(r.json()["committed"], r.content)
+        ravi = Member.objects.get(email="ravi@example.com")
+        self.assertTrue(ravi.is_leader)
+        self.assertEqual(ravi.college, "KAHE")
+        self.assertEqual(Member.objects.get(email="ramya@example.com").college, "KAHE")
+        self.assertEqual(Team.objects.get(name="Waity").status, "waitlist")
+
+    def test_medical_note_private(self):
+        arun = self.login_member("arun@example.com")
+        r = self.post(arun, "/api/me/medical", {"note": "Asthma, carries inhaler"})
+        self.assertEqual(r.json()["me"]["medical_note"], "Asthma, carries inhaler")
+        admin, coord = self.make_coordinator(["teams_view"])
+        self.assertEqual(coord.get("/api/admin/medical").status_code, 403)
+        self.assertNotIn("Asthma", coord.get("/api/admin/teams").content.decode())
+        notes = admin.get("/api/admin/medical").json()["notes"]
+        self.assertEqual(notes[0]["note"], "Asthma, carries inhaler")
+        self.assertNotIn("Asthma", json.dumps([e["detail"] for e in admin.get("/api/admin/audit").json()["entries"]]))
+
+
+@override_settings(HS_ADMIN_EMAILS=["boss@example.com", "chief@example.com"])
+class AdminEmailCodeTests(Base):
+    def _code(self):
+        return re.search(r"\b(\d{6})\b", mail.outbox[-1].subject).group(1)
+
+    def test_admin_email_gets_code_and_logs_in_as_admin(self):
+        client = self.c()
+        mail.outbox.clear()
+        r = self.post(client, "/api/admin/login/request-code", {"email": "Boss@Example.com"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(mail.outbox[-1].to, ["boss@example.com"])
+        r = self.post(client, "/api/admin/login/verify-code", {"email": "boss@example.com", "code": self._code()})
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["user"]["role"], "admin")
+        self.assertEqual(client.get("/api/admin/me").status_code, 200)
+
+    def test_other_email_gets_nothing(self):
+        client = self.c()
+        mail.outbox.clear()
+        r = self.post(client, "/api/admin/login/request-code", {"email": "arun@example.com"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)
+        r = self.post(client, "/api/admin/login/verify-code", {"email": "arun@example.com", "code": "123456"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_participant_code_cannot_open_console(self):
+        Member.objects.create(team=self.team, name="Boss", email="boss@example.com", phone="9876511111")
+        client = self.c()
+        mail.outbox.clear()
+        self.post(client, "/api/auth/request-code", {"email": "boss@example.com"})
+        r = self.post(client, "/api/admin/login/verify-code", {"email": "boss@example.com", "code": self._code()})
+        self.assertEqual(r.status_code, 400)
+
+
+class ResultsCheckTests(Base):
+    def test_lookup_by_name_and_code(self):
+        Team.objects.create(code="HS3-T002", name="Null Pointers", status="waitlist")
+        client = self.c()
+        r = self.post(client, "/api/results/check", {"team": "  viagra   CODERS "})
+        self.assertEqual(r.json()["status"], "shortlisted")
+        self.assertNotIn("email", json.dumps(r.json()))
+        self.assertEqual(self.post(client, "/api/results/check", {"team": "hs3-t002"}).json()["status"], "waitlist")
+        self.assertEqual(self.post(client, "/api/results/check", {"team": "Nobody"}).json()["status"], "not_found")
+
+    def test_hidden_until_published(self):
+        cfg = SiteConfig.load()
+        cfg.results_published = False
+        cfg.save()
+        r = self.post(self.c(), "/api/results/check", {"team": "Viagra Coders"})
+        self.assertEqual(r.json(), {"published": False})
+
+
+class RevealTimeTests(Base):
+    """Published early, but nothing leaks before the announcement time."""
+
+    def test_everything_hidden_before_reveal_time(self):
+        with self.settings(HS_RESULTS_REVEAL_AT=timezone.now() + timedelta(days=1)):
+            client = self.c()
+            self.assertEqual(self.post(client, "/api/results/check", {"team": "Viagra Coders"}).json(), {"published": False})
+            self.assertFalse(client.get("/api/results").json()["published"])
+            self.assertFalse(client.get("/api/session").json()["config"]["results_published"])
+            mail.outbox.clear()
+            self.post(client, "/api/auth/request-code", {"email": "arun@example.com"})
+            self.assertEqual(len(mail.outbox), 0)
+            # The admin preview still works, for testing.
+            r = self.post(self.login_staff(), "/api/admin/results/preview", {"team": "Viagra Coders"})
+            self.assertEqual(r.json()["status"], "shortlisted")
+            self.assertEqual(self.post(client, "/api/admin/results/preview", {"team": "Viagra Coders"}).status_code, 401)

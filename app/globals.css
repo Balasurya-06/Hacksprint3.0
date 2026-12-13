@@ -2842,74 +2842,7 @@ body { background: transparent !important; }
 .pass-note { max-width: 640px; margin: 14px auto 0; padding: 10px 16px; border: 1px solid rgba(229, 25, 31, 0.35); border-radius: 12px; background: rgba(229, 25, 31, 0.06); color: var(--text-2); font-size: 0.86rem; line-height: 1.6; }
 .pass-note b { color: var(--bone); font-weight: 600; }
 
-/* ═══════════════════════════════════════════════════════════════
-   SPONSORS — no cards: heading, tagline, then each tier as a
-   labelled row of logos sitting directly on the page.
-   ═══════════════════════════════════════════════════════════════ */
-.sps { position: relative; isolation: isolate; }
-.sps-inner { max-width: var(--page-w); }
-.sps-head { margin-bottom: clamp(48px, 7vw, 80px); }
-.sps-cta { margin-top: 6px; color: var(--text-2); font-size: var(--fs-body); }
-.sps-cta a { color: var(--bone); font-weight: 600; text-decoration: none; border-bottom: 1px solid var(--red); white-space: nowrap; transition: color 0.2s ease, border-color 0.2s ease; }
-.sps-cta a:hover { color: var(--red-hot); border-color: var(--red-hot); }
-
-.sps-group { position: relative; display: flex; flex-direction: column; align-items: center; gap: clamp(22px, 3vw, 32px); }
-.sps-group + .sps-group { margin-top: clamp(56px, 8vw, 88px); }
-/* Soft gold light behind the gold logo — a glow, not a card */
-.sps-group--gold::before { content: ""; position: absolute; left: 50%; top: 60%; z-index: -1; width: min(520px, 90%); height: 180px; translate: -50% -50%; background: radial-gradient(ellipse at center, rgba(232, 193, 106, 0.16), transparent 70%); filter: blur(10px); pointer-events: none; }
-
-.sps-label { display: inline-flex; align-items: center; gap: 14px; color: var(--bone); font-family: var(--font-mono); font-size: var(--fs-eyebrow); font-weight: 700; letter-spacing: 0.26em; text-transform: uppercase; }
-.sps-label::before,
-.sps-label::after { content: ""; width: clamp(36px, 8vw, 90px); height: 1px; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3)); }
-.sps-label::after { transform: scaleX(-1); }
-.sps-label svg { margin-right: -6px; }
-.sps-group--diamond::before { content: ""; position: absolute; left: 50%; top: 60%; z-index: -1; width: min(600px, 90%); height: 200px; translate: -50% -50%; background: radial-gradient(ellipse at center, rgba(18, 200, 222, 0.18), transparent 70%); filter: blur(10px); pointer-events: none; }
-.sps-group--platinum::before { content: ""; position: absolute; left: 50%; top: 60%; z-index: -1; width: min(520px, 90%); height: 180px; translate: -50% -50%; background: radial-gradient(ellipse at center, rgba(216, 224, 232, 0.12), transparent 70%); filter: blur(10px); pointer-events: none; }
-.sps-label--diamond { color: #7fe6f2; }
-.sps-label--diamond::before,
-.sps-label--diamond::after { background: linear-gradient(90deg, transparent, rgba(18, 200, 222, 0.7)); }
-.sps-label--platinum { color: #d8e0e8; }
-.sps-label--platinum::before,
-.sps-label--platinum::after { background: linear-gradient(90deg, transparent, rgba(216, 224, 232, 0.7)); }
-.sps-label--gold { color: #f3d68c; }
-.sps-label--gold::before,
-.sps-label--gold::after { background: linear-gradient(90deg, transparent, rgba(232, 193, 106, 0.7)); }
-
-.sps-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: clamp(20px, 4vw, 44px); }
-.sps-slot { display: flex; align-items: center; gap: clamp(20px, 4vw, 44px); }
-.sps-divider { width: 1px; height: 44px; background: rgba(255, 255, 255, 0.14); }
-
-.sps-logo { display: block; line-height: 0; text-decoration: none; transition: transform 0.35s var(--ease), filter 0.35s ease; }
-.sps-logo:hover { transform: translateY(-4px); filter: brightness(1.1); }
-.sps-logo-img { display: block; object-fit: contain; border-radius: 8px; }
-.sps-sponsor { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.sps-role { position: relative; display: flex; width: min(205px, calc(100vw - 80px)); min-width: 175px; min-height: 28px; align-items: center; justify-content: center; padding: 6px 12px; overflow: visible; background: #ffe33f; color: #111820; filter: drop-shadow(0 4px 3px rgba(0, 0, 0, 0.2)); font-family: var(--font-mono); text-align: center; text-transform: uppercase; animation: sps-role-cycle 10s ease-in-out infinite; }
-.sps-role::before,
-.sps-role::after { position: absolute; top: 50%; width: 3px; height: 42px; background: #111820; content: ""; transform: translateY(-50%) rotate(-24deg); }
-.sps-role::before { left: 5px; }
-.sps-role::after { right: 5px; }
-.sps-role-title { display: block; font-family: var(--font-sans); font-size: 0.58rem; font-weight: 800; letter-spacing: 0.04em; line-height: 1.1; white-space: nowrap; }
-.sps-role--wrap .sps-role-title { max-width: 150px; white-space: normal; text-wrap: balance; }
-.sps-role--media { background: #8edcff; }
-.sps-role--community { background: #b7e88a; }
-.sps-role--hardware { background: #12c8de; }
-@keyframes sps-role-cycle {
-  0%, 8% { opacity: 0; clip-path: polygon(0 12%, 0 0, 0 88%, 0 100%); transform: translateX(-46px) rotate(-4deg); }
-  18% { opacity: 1; clip-path: polygon(3% 12%, 97% 0, 100% 88%, 7% 100%); transform: translateX(0) rotate(-1deg); }
-  72% { opacity: 1; clip-path: polygon(3% 12%, 97% 0, 100% 88%, 7% 100%); transform: translateX(0) rotate(1deg); }
-  88%, 100% { opacity: 0; clip-path: polygon(100% 12%, 100% 0, 100% 88%, 100% 100%); transform: translateX(46px) rotate(4deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .sps-role { animation: none; }
-}
-
-@media (max-width: 560px) {
-  .sps-row,
-  .sps-slot { gap: 16px; }
-  .sps-divider { display: none; }
-  .sps-row .sps-logo-img { height: 40px !important; }
-  .sps-role { width: min(190px, calc(100vw - 56px)); min-width: 0; padding-right: 8px; padding-left: 8px; }
-}
+/* SPONSORS: see app/sponsors.css (imported by app/sponsors/page.tsx). */
 
 /* ═══════════════════════════════════════════════════════════════
    HERO — LAUNCH LAYOUT

@@ -15,6 +15,8 @@ import PassSection from "@/components/PassSection";
 import HeroBackdrop from "@/components/HeroBackdrop";
 import { CountUp } from "@/components/HeroFx";
 import { HeroCountdown, HomeEffects } from "@/components/HomeClient";
+import ResultReveal from "@/components/ResultReveal";
+import "./results-reveal.css";
 
 /* Headline numbers, Snowflake-summit style. */
 const heroStats = [
@@ -187,6 +189,9 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {/* ── RESULTS: team-name reveal with a 10-second countdown ── */}
+      <ResultReveal />
 
       {/* ── ABOUT ── */}
       <section id="about">

@@ -1,0 +1,231 @@
+/* ═══════════════════════════════════════════════════════════════
+   SPONSOR WALL: a bento grid of light "paper" tiles on the dark page.
+   Tile size follows the tier; corners are chamfered like the entry
+   pass; logos keep their brand colours. Used on /sponsors and home.
+   ═══════════════════════════════════════════════════════════════ */
+.spw { position: relative; isolation: isolate; }
+.spw-inner { max-width: min(var(--page-w), 1240px); }
+
+.spw-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 48px; margin-bottom: clamp(28px, 4vw, 44px); }
+.spw-head .hs-title { margin: 0; }
+.spw-sub { max-width: 380px; margin: 0; color: var(--text-2); font-size: var(--fs-body); line-height: 1.55; }
+
+/* ── Grid ─────────────────────────────────────────── */
+.spw-wall {
+  --gap: clamp(10px, 1.2vw, 14px);
+  --cut: 18px;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: minmax(150px, auto);
+  grid-auto-flow: dense;
+  gap: var(--gap);
+}
+.spw-tile--organizer { grid-column: span 5; grid-row: span 2; }
+.spw-tile--diamond,
+.spw-tile--platinum { grid-column: span 7; }
+.spw-tile--gold { grid-column: span 4; }
+.spw-tile--co,
+.spw-tile--cta { grid-column: span 3; min-height: 140px; }
+
+/* ── Tile ─────────────────────────────────────────── */
+.spw-tile {
+  --tone: #6d6a66;
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 44px 26px 30px;
+  overflow: hidden;
+  background: linear-gradient(160deg, #fbf8f3 0%, #f1ebe1 100%);
+  color: #0b0b0d;
+  text-decoration: none;
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+  transition: transform 0.45s var(--ease), background 0.3s ease;
+}
+/* Tier accent: a hairline that grows to a full red bar on hover */
+.spw-tile::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--tone);
+  opacity: 0.55;
+  transform: scaleX(0.18);
+  transform-origin: left;
+  transition: transform 0.5s var(--ease), background 0.3s ease, opacity 0.3s ease;
+}
+/* Light sweep on hover */
+.spw-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.75) 50%, transparent 65%);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+a.spw-tile:hover,
+a.spw-tile:focus-visible { transform: translateY(-4px); }
+a.spw-tile:hover::after,
+a.spw-tile:focus-visible::after { transform: scaleX(1); background: var(--red); opacity: 1; }
+a.spw-tile:hover::before { transform: translateX(120%); transition: transform 0.9s var(--ease); }
+a.spw-tile:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--red); }
+
+.spw-tag {
+  position: absolute;
+  top: 16px;
+  left: calc(var(--cut) + 8px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(11, 11, 13, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.spw-tag i { width: 8px; height: 8px; background: var(--tone); transform: rotate(45deg); }
+
+.spw-go {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #0b0b0d;
+  color: #fff;
+  opacity: 0;
+  transform: scale(0.6) rotate(-45deg);
+  transition: opacity 0.3s ease, transform 0.45s var(--ease), background 0.3s ease;
+}
+a.spw-tile:hover .spw-go,
+a.spw-tile:focus-visible .spw-go { opacity: 1; transform: none; background: var(--red); }
+
+.spw-stage { display: grid; place-items: center; width: 100%; min-width: 0; }
+.spw-logo { display: block; width: var(--lw); max-width: 100%; height: auto; object-fit: contain; transition: transform 0.45s var(--ease); }
+/* Lift an off-white logo box to pure white, then multiply it away */
+.spw-logo--multiply { mix-blend-mode: multiply; filter: brightness(1.08) contrast(1.04); }
+.spw-logo--mask { -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; }
+a.spw-tile:hover .spw-logo { transform: scale(1.04); }
+
+/* Tier tones */
+.spw-tile--diamond { --tone: #0fb3c7; }
+.spw-tile--platinum { --tone: #8a96a3; }
+.spw-tile--gold { --tone: #c8961f; }
+.spw-tile--co { --tone: #9a948c; }
+
+/* Diamond & Platinum: faint diagonal pinstripes for a premium finish */
+.spw-tile--diamond,
+.spw-tile--platinum {
+  background:
+    repeating-linear-gradient(-45deg, rgba(11, 11, 13, 0.028) 0 1px, transparent 1px 14px),
+    linear-gradient(160deg, #fbf8f3 0%, #efe8dd 100%);
+}
+
+/* ── Organizer feature tile (dark red, like the entry pass) ── */
+.spw-tile--organizer {
+  --tone: var(--red-hot);
+  --cut: 28px;
+  padding: 56px 30px 40px;
+  background:
+    radial-gradient(circle at 0% 100%, rgba(255, 255, 255, 0.09) 1.6px, transparent 2px) 0 0 / 16px 16px,
+    radial-gradient(120% 80% at 100% 0%, rgba(255, 59, 48, 0.55), transparent 60%),
+    linear-gradient(150deg, #140203 0%, #45050a 55%, #9a0a10 100%);
+  color: var(--bone);
+}
+/* Angular shard, echoing the ticket art */
+.spw-tile--organizer .spw-stage::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 46%;
+  height: 72%;
+  background: linear-gradient(160deg, var(--red-hot), var(--red));
+  clip-path: polygon(0 100%, 42% 18%, 58% 52%, 100% 0, 100% 100%);
+  opacity: 0.85;
+  z-index: -1;
+}
+.spw-tile--organizer .spw-stage::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 30%;
+  height: 46%;
+  background: #0b0b0d;
+  clip-path: polygon(0 100%, 40% 30%, 62% 62%, 100% 0, 100% 100%);
+  z-index: -1;
+}
+.spw-tile--organizer { isolation: isolate; }
+.spw-tile--organizer .spw-tag { color: rgba(244, 238, 228, 0.75); }
+.spw-tile--organizer .spw-logo { filter: drop-shadow(0 12px 34px rgba(0, 0, 0, 0.55)); }
+.spw-tile--organizer::before { background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.12) 50%, transparent 65%); }
+
+/* ── "Your brand here" invite ── */
+.spw-tile--cta {
+  --tone: var(--red);
+  align-content: center;
+  gap: 6px;
+  padding: 26px 20px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--bone);
+  text-align: center;
+}
+/* Dashed chamfered outline */
+.spw-tile--cta::before {
+  inset: 0;
+  transform: none;
+  background:
+    linear-gradient(90deg, rgba(229, 25, 31, 0.7) 50%, transparent 0) 0 0 / 12px 1.5px repeat-x,
+    linear-gradient(90deg, rgba(229, 25, 31, 0.7) 50%, transparent 0) 0 100% / 12px 1.5px repeat-x,
+    linear-gradient(0deg, rgba(229, 25, 31, 0.7) 50%, transparent 0) 0 0 / 1.5px 12px repeat-y,
+    linear-gradient(0deg, rgba(229, 25, 31, 0.7) 50%, transparent 0) 100% 0 / 1.5px 12px repeat-y;
+}
+a.spw-tile--cta:hover::before { transform: none; }
+.spw-tile--cta::after { display: none; }
+a.spw-tile--cta:hover { background: rgba(229, 25, 31, 0.1); }
+.spw-cta-plus { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 4px; border-radius: 50%; background: var(--red); color: #fff; font-size: 1.3rem; font-weight: 700; line-height: 1; transition: transform 0.45s var(--ease); }
+a.spw-tile--cta:hover .spw-cta-plus { transform: rotate(90deg); }
+.spw-tile--cta strong { font-family: var(--font-display); font-weight: 400; font-size: 1.35rem; letter-spacing: 0.02em; text-transform: uppercase; }
+.spw-cta-link { color: var(--red-soft); font-family: var(--font-mono); font-size: 0.66rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+
+/* ── Responsive ───────────────────────────────────── */
+@media (max-width: 1024px) {
+  .spw-wall { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .spw-tile--organizer { grid-column: span 6; grid-row: span 1; min-height: 260px; }
+  .spw-tile--diamond,
+  .spw-tile--platinum { grid-column: span 3; }
+  .spw-tile--gold,
+  .spw-tile--co { grid-column: span 2; }
+  .spw-tile--cta { grid-column: span 6; min-height: 110px; }
+}
+@media (max-width: 640px) {
+  .spw-wall { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(120px, auto); --cut: 14px; }
+  .spw-tile { padding: 40px 16px 22px; }
+  .spw-tile--organizer { grid-column: span 2; min-height: 230px; }
+  .spw-tile--diamond,
+  .spw-tile--platinum,
+  .spw-tile--cta { grid-column: span 2; }
+  .spw-tile--gold,
+  .spw-tile--co { grid-column: span 1; }
+  .spw-logo { width: calc(var(--lw) * 0.78); }
+  .spw-tile--organizer .spw-logo { width: calc(var(--lw) * 0.72); }
+  .spw-tag { top: 12px; font-size: 0.56rem; letter-spacing: 0.14em; }
+}
+@media (hover: none) {
+  .spw-go { opacity: 1; transform: none; width: 24px; height: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spw-tile,
+  .spw-tile::after,
+  .spw-logo,
+  .spw-go,
+  .spw-cta-plus { transition: none; }
+  a.spw-tile:hover::before { transition: none; transform: translateX(-120%); }
+}

@@ -1,0 +1,244 @@
+import secrets
+
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+from django.utils import timezone
+
+PASS_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
+
+
+def new_pass_code() -> str:
+    return "HS3-" + "".join(secrets.choice(PASS_ALPHABET) for _ in range(12))
+
+
+class SiteConfig(models.Model):
+    """Single row of switches the organisers control from the dashboard."""
+
+    results_published = models.BooleanField(default=False)
+    payments_open = models.BooleanField(default=False)
+    # Off by default: member changes need the organisers' permission.
+    team_edits_open = models.BooleanField(default=False)
+    checkin_open = models.BooleanField(default=False)
+    fee_inr = models.PositiveIntegerField(default=300)
+    payment_link = models.URLField(max_length=500, default="https://rzp.io/rzp/XYRaPKRo")
+    # Query-parameter names the payment page uses for prefill. Blank = don't send.
+    prefill_name_param = models.CharField(max_length=40, blank=True, default="name")
+    prefill_email_param = models.CharField(max_length=40, blank=True, default="email")
+    prefill_phone_param = models.CharField(max_length=40, blank=True, default="phone")
+    prefill_team_param = models.CharField(max_length=40, blank=True, default="")
+    payment_deadline = models.DateTimeField(null=True, blank=True)
+    announcement = models.TextField(blank=True, default="", max_length=2000)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "site configuration"
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls) -> "SiteConfig":
+        obj, _ = cls.objects.get_or_create(pk=1, defaults={"fee_inr": settings.HS_DEFAULT_FEE_INR})
+        return obj
+
+    def results_live(self) -> bool:
+        """Published by the admin AND the announcement time has come."""
+        return self.results_published and timezone.now() >= settings.HS_RESULTS_REVEAL_AT
+
+    def deadline_passed(self) -> bool:
+        return bool(self.payment_deadline and timezone.now() > self.payment_deadline)
+
+
+class Team(models.Model):
+    class Status(models.TextChoices):
+        SHORTLISTED = "shortlisted", "Shortlisted"
+        WAITLIST = "waitlist", "Waitlist"
+        WITHDRAWN = "withdrawn", "Withdrawn"
+
+    code = models.CharField(max_length=16, unique=True)
+    name = models.CharField(max_length=80)
+    name_key = models.CharField(max_length=80, unique=True, editable=False)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.SHORTLISTED, db_index=True)
+    track = models.CharField(max_length=60, blank=True, default="")
+    notes = models.TextField(blank=True, default="", max_length=2000)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["code"]
+
+    def save(self, *args, **kwargs):
+        self.name_key = " ".join(self.name.lower().split())
+        super().save(*args, **kwargs)
+
+    @staticmethod
+    def next_code() -> str:
+        last = 0
+        for code in Team.objects.filter(code__startswith="HS3-T").values_list("code", flat=True):
+            tail = code[5:]
+            if tail.isdigit():
+                last = max(last, int(tail))
+        return f"HS3-T{last + 1:03d}"
+
+    def __str__(self):
+        return f"{self.code} {self.name}"
+
+
+class Member(models.Model):
+    class PayStatus(models.TextChoices):
+        UNPAID = "unpaid", "Not paid"
+        PENDING = "pending", "Waiting for verification"
+        VERIFIED = "verified", "Verified"
+        REJECTED = "rejected", "Rejected"
+
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="members")
+    name = models.CharField(max_length=80)
+    email = models.EmailField(max_length=254, unique=True)
+    phone = models.CharField(max_length=15, blank=True, default="")
+    college = models.CharField(max_length=120, blank=True, default="")
+    is_leader = models.BooleanField(default=False)
+    payment_status = models.CharField(max_length=10, choices=PayStatus.choices, default=PayStatus.UNPAID, db_index=True)
+    # Bumped whenever the person behind this seat changes, logging out old sessions.
+    session_version = models.PositiveIntegerField(default=1)
+    # Health / special needs the participant wants organisers to know (staff with the "medical" permission only).
+    medical_note = models.TextField(blank=True, default="", max_length=600)
+    medical_updated_at = models.DateTimeField(null=True, blank=True)
+    invited_at = models.DateTimeField(null=True, blank=True)
+    last_login_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["team__code", "-is_leader", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["team"], condition=Q(is_leader=True), name="one_leader_per_team"),
+        ]
+
+    @property
+    def can_be_changed(self) -> bool:
+        return self.payment_status in (self.PayStatus.UNPAID, self.PayStatus.REJECTED)
+
+    def __str__(self):
+        return f"{self.name} <{self.email}>"
+
+
+class PaymentSubmission(models.Model):
+    """A transaction ID a participant says they paid with. Only an organiser can verify it."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        VERIFIED = "verified", "Verified"
+        REJECTED = "rejected", "Rejected"
+
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="submissions")
+    transaction_id = models.CharField(max_length=40, db_index=True)
+    amount_inr = models.PositiveIntegerField()
+    paid_on = models.DateField(null=True, blank=True)
+    payer_note = models.CharField(max_length=300, blank=True, default="")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
+    reject_reason = models.CharField(max_length=300, blank=True, default="")
+    admin_note = models.CharField(max_length=300, blank=True, default="")
+    recorded_by_admin = models.BooleanField(default=False)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            # A transaction ID can back only one live (pending/verified) claim.
+            models.UniqueConstraint(
+                fields=["transaction_id"],
+                condition=~Q(status="rejected"),
+                name="txn_used_once",
+            ),
+            # A member has at most one live claim at a time.
+            models.UniqueConstraint(
+                fields=["member"],
+                condition=~Q(status="rejected"),
+                name="one_live_claim_per_member",
+            ),
+        ]
+
+
+class CollegeReceipt(models.Model):
+    """A row from the payment list the college accounts office shares."""
+
+    payment_id = models.CharField(max_length=40, unique=True)
+    amount_inr = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    status = models.CharField(max_length=30, blank=True, default="")
+    payer_name = models.CharField(max_length=120, blank=True, default="")
+    email = models.CharField(max_length=254, blank=True, default="")
+    phone = models.CharField(max_length=20, blank=True, default="")
+    paid_at = models.CharField(max_length=40, blank=True, default="")
+    extra = models.JSONField(default=dict, blank=True)
+    source = models.CharField(max_length=120, blank=True, default="")
+    imported_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    imported_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-imported_at", "payment_id"]
+
+    SUCCESS_WORDS = {"", "captured", "success", "successful", "paid", "completed", "settled", "authorized"}
+
+    @property
+    def is_success(self) -> bool:
+        return self.status.strip().lower() in self.SUCCESS_WORDS
+
+
+class EntryPass(models.Model):
+    member = models.OneToOneField(Member, on_delete=models.CASCADE, related_name="entry_pass")
+    code = models.CharField(max_length=20, unique=True, default=new_pass_code)
+    issued_at = models.DateTimeField(auto_now_add=True)
+    checked_in_at = models.DateTimeField(null=True, blank=True)
+    checked_in_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+
+class LoginCode(models.Model):
+    email = models.EmailField(max_length=254, db_index=True)
+    code_hash = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    used = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class AuditLog(models.Model):
+    actor = models.CharField(max_length=160)
+    action = models.CharField(max_length=60, db_index=True)
+    target = models.CharField(max_length=200, blank=True, default="")
+    detail = models.JSONField(default=dict, blank=True)
+    ip = models.CharField(max_length=45, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+# What a coordinator can be allowed to do. Admins (superusers) can do everything,
+# plus things no coordinator can: settings, managing staff, undoing payment decisions.
+STAFF_PERMISSIONS = {
+    "overview": "See the dashboard numbers",
+    "payments": "Verify / reject payments",
+    "receipts": "Upload & view the college payment list",
+    "teams_view": "View teams & participant contacts",
+    "teams_edit": "Add / edit / import teams & members",
+    "emails": "Send emails to participants",
+    "checkin": "Gate check-in (scan passes)",
+    "medical": "See medical / special-needs notes",
+    "export": "Download the participant CSV",
+    "audit": "See the activity log",
+}
+
+
+class StaffProfile(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="hs_profile")
+    display_name = models.CharField(max_length=80, blank=True, default="")
+    permissions = models.JSONField(default=list, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def clean_permissions(self) -> list[str]:
+        return [p for p in self.permissions if p in STAFF_PERMISSIONS]

@@ -12,6 +12,7 @@ const routes: { path: string; priority: number; changeFrequency: "daily" | "week
   { path: "/about", priority: 0.8, changeFrequency: "monthly" },
   { path: "/prizes", priority: 0.8, changeFrequency: "weekly" },
   { path: "/pass", priority: 0.8, changeFrequency: "weekly" },
+  { path: "/results", priority: 0.8, changeFrequency: "daily" },
   { path: "/sponsors", priority: 0.7, changeFrequency: "weekly" },
   { path: "/highlights", priority: 0.7, changeFrequency: "monthly" },
   { path: "/past-events", priority: 0.7, changeFrequency: "monthly" },

@@ -1,0 +1,272 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { api, errorText, formatDate } from "@/lib/api";
+import { Modal, Notice, type Can, type PaymentRow } from "./shared";
+
+type Filter = "pending" | "verified" | "rejected" | "all";
+
+function MatchCell({ row, fee }: { row: PaymentRow; fee: number }) {
+  const m = row.match;
+  if (!m.found) {
+    return (
+      <div className="ops-match">
+        <span className="bad">✕ Not in college list</span>
+        {row.case_mismatch_with && <span className="warn">⚠ List has {row.case_mismatch_with} (different capital letters)</span>}
+      </div>
+    );
+  }
+  return (
+    <div className="ops-match">
+      <span className={m.exact ? "ok" : "warn"}>{m.exact ? "✓ Exact match" : "⚠ Found, check details"}</span>
+      <span className={m.amount_ok ? "ok" : "bad"}>Amount: {m.amount ?? "?"} {m.amount_ok ? "" : `(expected ${fee})`}</span>
+      <span className={m.status_ok ? "ok" : "bad"}>Status: {m.status || "listed"}</span>
+      <span className={m.email_match || m.phone_match ? "ok" : "warn"}>
+        Payer: {m.payer_name || m.email || m.phone || "—"} {m.email_match ? "· email ✓" : ""} {m.phone_match ? "· phone ✓" : ""}
+      </span>
+    </div>
+  );
+}
+
+export default function PaymentsTab({ can }: { can: Can }) {
+  const [rows, setRows] = useState<PaymentRow[] | null>(null);
+  const [fee, setFee] = useState(300);
+  const [filter, setFilter] = useState<Filter>("pending");
+  const [matchOnly, setMatchOnly] = useState<"all" | "exact" | "missing">("all");
+  const [q, setQ] = useState("");
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [rejecting, setRejecting] = useState<PaymentRow | null>(null);
+  const [error, setError] = useState("");
+  const [msg, setMsg] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  const load = useCallback(
+    () =>
+      api<{ payments: PaymentRow[]; fee_inr: number }>("admin/payments")
+        .then((r) => {
+          setRows(r.payments);
+          setFee(r.fee_inr);
+        })
+        .catch((e) => setError(errorText(e))),
+    [],
+  );
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const counts = useMemo(() => {
+    const c = { pending: 0, verified: 0, rejected: 0, all: rows?.length || 0, exact: 0 };
+    rows?.forEach((r) => {
+      c[r.status]++;
+      if (r.status === "pending" && r.match.exact) c.exact++;
+    });
+    return c;
+  }, [rows]);
+
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (rows || []).filter((r) => {
+      if (filter !== "all" && r.status !== filter) return false;
+      if (matchOnly === "exact" && !r.match.exact) return false;
+      if (matchOnly === "missing" && r.match.found) return false;
+      if (!needle) return true;
+      return `${r.transaction_id} ${r.member.name} ${r.member.email} ${r.member.phone} ${r.team.code} ${r.team.name}`.toLowerCase().includes(needle);
+    });
+  }, [rows, filter, matchOnly, q]);
+
+  const act = async (row: PaymentRow, action: "verify" | "reopen") => {
+    const question =
+      action === "verify"
+        ? `Verify ${row.member.name}'s payment ${row.transaction_id}?${row.match.exact ? "" : "\n\n⚠ This ID is NOT an exact match with the college list. Only continue if you checked it yourself."}\n\nTheir entry pass will be issued and emailed.`
+        : `Undo the decision for ${row.transaction_id} and move it back to pending? An issued pass will be cancelled.`;
+    if (!window.confirm(question)) return;
+    setBusyId(row.id);
+    setError("");
+    try {
+      await api(`admin/payments/${row.id}/${action}`, { body: {} });
+      setMsg(action === "verify" ? `Verified ${row.member.name} (${row.team.code}). Pass issued.` : `Moved ${row.transaction_id} back to pending.`);
+      await load();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const bulk = async () => {
+    if (!window.confirm(`Verify all ${counts.exact} pending payments that exactly match the college list (ID + amount ₹${fee} + success status)?`)) return;
+    setBulkBusy(true);
+    setError("");
+    let total = 0;
+    try {
+      for (let i = 0; i < 40; i++) {
+        const r = await api<{ verified: number; remaining: number }>("admin/payments/verify-exact", { body: { confirm: true } });
+        total += r.verified;
+        setMsg(`Verified ${total}…`);
+        if (r.remaining === 0 || r.verified === 0) break;
+      }
+      setMsg(`Bulk verification done: ${total} payment(s) verified and passes emailed.`);
+    } catch (e) {
+      setError(`${errorText(e)} (${total} verified before the error)`);
+    } finally {
+      setBulkBusy(false);
+      load();
+    }
+  };
+
+  return (
+    <>
+      {msg && <Notice kind="ok" onClose={() => setMsg("")}>{msg}</Notice>}
+      {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
+
+      <div className="ops-toolbar">
+        <select className="ops-select" value={filter} onChange={(e) => setFilter(e.target.value as Filter)} aria-label="Status filter">
+          <option value="pending">Pending ({counts.pending})</option>
+          <option value="verified">Verified ({counts.verified})</option>
+          <option value="rejected">Rejected ({counts.rejected})</option>
+          <option value="all">All ({counts.all})</option>
+        </select>
+        <select className="ops-select" value={matchOnly} onChange={(e) => setMatchOnly(e.target.value as typeof matchOnly)} aria-label="Match filter">
+          <option value="all">Any match</option>
+          <option value="exact">Exact matches only</option>
+          <option value="missing">Not in college list</option>
+        </select>
+        <input className="ops-input" placeholder="Search name, email, phone, team, transaction ID…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
+        <button className="ops-btn ops-btn--good" onClick={bulk} disabled={bulkBusy || counts.exact === 0}>
+          {bulkBusy ? "Verifying…" : `Verify all exact matches (${counts.exact})`}
+        </button>
+        <button className="ops-btn" onClick={load}>↻</button>
+      </div>
+
+      {!rows ? (
+        <div className="ops-spinner" />
+      ) : (
+        <div className="ops-table-wrap">
+          <table className="ops-table">
+            <thead>
+              <tr>
+                <th>Participant</th>
+                <th>Team</th>
+                <th>Transaction ID</th>
+                <th>Submitted</th>
+                <th>College list check</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <b>{r.member.name}</b> {r.member.is_leader && <span className="ops-badge ops-badge--lead">Lead</span>}
+                    <div className="ops-small">{r.member.email}</div>
+                    <div className="ops-small">{r.member.phone}</div>
+                  </td>
+                  <td>
+                    <span className="ops-mono">{r.team.code}</span>
+                    <div className="ops-small">{r.team.name}</div>
+                  </td>
+                  <td>
+                    <span className="ops-mono" style={{ userSelect: "all" }}>{r.transaction_id}</span>
+                    {r.paid_on && <div className="ops-small">Paid on {formatDate(r.paid_on, false)}</div>}
+                    {r.recorded_by_admin && <div className="ops-small">Recorded by organiser</div>}
+                  </td>
+                  <td className="ops-small">{formatDate(r.created_at)}</td>
+                  <td><MatchCell row={r} fee={fee} /></td>
+                  <td>
+                    <span className={`ops-badge ops-badge--${r.status}`}>{r.status}</span>
+                    {r.reviewed_by && <div className="ops-small">by {r.reviewed_by}</div>}
+                    {r.reject_reason && <div className="ops-small">“{r.reject_reason}”</div>}
+                  </td>
+                  <td>
+                    <div className="ops-actions">
+                      {r.status === "pending" ? (
+                        <>
+                          <button className="ops-btn ops-btn--sm ops-btn--good" disabled={busyId === r.id} onClick={() => act(r, "verify")}>
+                            Verify
+                          </button>
+                          <button className="ops-btn ops-btn--sm ops-btn--danger" disabled={busyId === r.id} onClick={() => setRejecting(r)}>
+                            Reject
+                          </button>
+                        </>
+                      ) : can(null) ? (
+                        <button className="ops-btn ops-btn--sm" disabled={busyId === r.id} onClick={() => act(r, "reopen")}>
+                          Undo
+                        </button>
+                      ) : (
+                        <span className="ops-small">Only the admin can undo</span>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {shown.length === 0 && <div className="ops-empty">Nothing here.</div>}
+        </div>
+      )}
+
+      {rejecting && (
+        <RejectModal
+          row={rejecting}
+          onClose={() => setRejecting(null)}
+          onDone={async (name) => {
+            setRejecting(null);
+            setMsg(`Rejected ${name}'s submission. They've been emailed to resubmit.`);
+            await load();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+const REASONS = [
+  "This transaction ID is not in the college payment records.",
+  "The amount paid does not match the entry fee.",
+  "The payment status is failed or refunded.",
+  "This payment was made for a different participant.",
+];
+
+function RejectModal({ row, onClose, onDone }: { row: PaymentRow; onClose: () => void; onDone: (name: string) => void }) {
+  const [reason, setReason] = useState(row.match.found ? "" : REASONS[0]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api(`admin/payments/${row.id}/reject`, { body: { reason } });
+      onDone(row.member.name);
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={`Reject ${row.transaction_id}`} onClose={onClose}>
+      <form className="ops-form" onSubmit={submit}>
+        <p className="ops-muted">
+          {row.member.name} ({row.team.code}) will get an email with this reason and can submit a corrected ID.
+        </p>
+        <div className="ops-actions">
+          {REASONS.map((r) => (
+            <button type="button" key={r} className="ops-btn ops-btn--sm" onClick={() => setReason(r)}>
+              {r.split(" ").slice(0, 4).join(" ")}…
+            </button>
+          ))}
+        </div>
+        <label className="ops-field">
+          <span>Reason (sent to participant)</span>
+          <textarea className="ops-textarea" required minLength={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </label>
+        {error && <div className="ops-alert ops-alert--error">{error}</div>}
+        <div className="ops-actions" style={{ justifyContent: "flex-end" }}>
+          <button type="button" className="ops-btn" onClick={onClose}>Cancel</button>
+          <button className="ops-btn ops-btn--primary" disabled={busy || reason.trim().length < 3}>{busy ? "Rejecting…" : "Reject & notify"}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Django backend (Python + its virtualenv) is not part of the Next.js app.
+    "backend/**",
   ]),
 ]);
 

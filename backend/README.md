@@ -1,0 +1,113 @@
+# HackSprint 3.0 — Final-round payments backend (Django)
+
+Participants log in with an emailed one-time code, pay ₹300 each on the college's
+Razorpay/DigiCampus page, and submit their transaction ID. Organisers match each ID
+against the college's payment report and verify it. Only then is the member's
+personal QR entry pass unlocked, and it can be used only once at the gate.
+
+```
+Browser ──► hacksprint.tech (Next.js on Vercel)
+              /results  /portal  /admin
+              /api/*  ──(secret header + real IP)──►  Django API (this folder) ──► PostgreSQL
+```
+
+The browser never talks to Django directly. Django refuses any `/api` request
+that doesn't carry `PROXY_SHARED_SECRET`, so the backend can't be called around the site.
+
+## Pages
+
+| URL | Who | What |
+|---|---|---|
+| `/#results` | Public | Home-page reveal: a team types its name, a 10-second countdown runs, then shortlisted / waitlist / not on the list |
+| `/results` | Public | Shortlisted teams + waitlist (names and codes only, no contact details) |
+| `/portal` | Participants | Email-code login, prefilled payment link, submit transaction ID, status, team edits (lead), entry pass |
+| `/admin` | Admin / coordinators | Overview, payment verification, college payment list, teams, medical notes, gate check-in, coordinators, settings, activity log |
+
+**Who can log in to `/portal`:** only members of teams with status *shortlisted*, and only after
+the admin publishes the results. Waitlist teams can't log in until you move them to shortlisted.
+
+**Admin login:** the addresses in `ADMIN_LOGIN_EMAILS` (comma-separated) log in at `/admin` with an emailed 6-digit code and get full access. An admin account is created for each address on first login. Admins can't log in with a password. Coordinators (created by an admin in the console) use a username and password.
+
+**Roles:** the **admin** can do everything. **Coordinators** are created by the
+admin in the console (Coordinators → Add) with ticked permissions: overview, payments, receipts,
+teams_view, teams_edit, emails, checkin, medical, export, audit. Settings, managing coordinators and
+undoing payment decisions are always admin-only. Changing a coordinator's access logs them out.
+
+## Run locally
+
+```bash
+cd backend
+python -m venv .venv
+.venv/Scripts/pip install -r requirements.txt     # macOS/Linux: .venv/bin/pip
+cp .env.example .env                               # DJANGO_DEBUG=true
+.venv/Scripts/python manage.py migrate
+.venv/Scripts/python manage.py createcachetable
+.venv/Scripts/python manage.py seed_demo           # demo teams + admin/gate logins (DEBUG only)
+.venv/Scripts/python manage.py runserver 127.0.0.1:8000
+```
+
+In the project root, `.env.local` needs:
+
+```
+BACKEND_URL=http://127.0.0.1:8000
+PROXY_SHARED_SECRET=<same value as backend/.env>
+```
+
+Then `npm run dev` and open http://localhost:3000/portal (log in as `arun@example.com`;
+in DEBUG mode the code is printed in the Django console) and http://localhost:3000/admin.
+
+Tests: `.venv/Scripts/python manage.py test portal`
+
+## Deploy
+
+1. **Database:** create a PostgreSQL database (Neon, Supabase, Render or Railway). Copy its URL.
+2. **Backend host** (Render / Railway / any Python host), root directory `backend`:
+   - Build: `pip install -r requirements.txt && python manage.py collectstatic --noinput`
+   - Release/pre-deploy: `python manage.py migrate && python manage.py createcachetable`
+   - Start: `gunicorn config.wsgi --workers 3 --timeout 30 --bind 0.0.0.0:$PORT`
+   - Environment: every production variable in `.env.example`. The server **refuses to
+     start** if the secret key, allowed hosts, database, proxy secret or email settings are missing.
+3. **Vercel** (the website), under Project → Settings → Environment Variables:
+   - `BACKEND_URL=https://<your-backend-host>` (https!)
+   - `PROXY_SHARED_SECRET=<exactly the same value as the backend>`
+   - Redeploy.
+4. **Create logins** on the backend host's shell:
+   ```bash
+   # Admins: set ADMIN_LOGIN_EMAILS and log in at /admin with the emailed code (no password, nothing to create).
+   python manage.py create_staff gate1 --role coordinator --perms checkin          # optional: or add coordinators in the console
+   ```
+5. Health check: `https://<backend>/api/health` → `{"ok": true}`.
+
+### Email
+
+Participants log in with emailed codes, so email must work. With a Gmail account, turn on
+2-step verification and create an **App Password** (never use the real password).
+**Gmail sends at most ~500 emails a day.** 80 teams ≈ 400 people × (invite + login
+code + pass notice) is more than that. Either send invitations over two days, or use a
+transactional email service with SMTP (Amazon SES, Brevo, Mailgun, Zoho ZeptoMail) via
+the same `EMAIL_*` variables.
+
+## Go-live checklist
+
+- [ ] Ask the college accounts office for a **daily payment report** (CSV/Excel) with payment ID, amount, status, email, phone.
+- [ ] Open the rzp.io link in a browser and copy the final `pages.razorpay.com/...` address. Paste it in **Settings → Payment link**. Press **Test prefilled link** and check name/email/phone appear filled. If they don't, set the field names the page uses (or clear them; participants can copy their details from the portal).
+- [ ] **Teams & members → ⬇ Excel template**. Fill one row per team (Team Name, College, Track, Team Status, Lead Name/Email/Phone, Member 2–5 Name/Email/Phone), then **Import → Check file → Import**.
+- [ ] Set **payment deadline** and an announcement, switch on **Accept payments**, then **Overview → Publish results** (this also opens participant login).
+- [ ] Add coordinators (e.g. "Payment verifier" preset = payments + receipts) under **Coordinators**.
+- [ ] Do one real ₹300 payment yourselves end to end before announcing.
+- [ ] **Overview → Email invitations**, then post the `/results` link on WhatsApp / Instagram / communities.
+- [ ] Every day: upload the college report → **Verify payments** → verify exact matches, reject what isn't there after 24 h.
+- [ ] Event day: switch on **Open gate check-in**, volunteers log in on phones at `/admin` → Gate check-in (Chrome on Android scans QR codes).
+- [ ] Take a database backup (your Postgres provider's snapshot) every evening and before the event.
+
+## Security summary
+
+- Participants: no passwords. 6-digit codes are stored only as hashes, expire in 10 minutes and burn after 5 wrong tries. Resends and attempts are rate-limited per email and per IP.
+- Organisers: Django password hashing, minimum 12-character passwords, 15-minute lockout after 6 failures, 10-hour sessions.
+- Session cookie is HttpOnly + Secure + SameSite. CSRF is checked on every change. HSTS, no-sniff and frame-deny headers are set, and `/api` answers are never cached.
+- Backend reachable only through the website (shared secret, constant-time compare). The Django admin is off unless `ENABLE_DJANGO_ADMIN=true`.
+- Database rules: a transaction ID can back only one live claim; a member has at most one; a team has one lead. Verification runs in locked transactions, so a double click or two organisers can't double-issue a pass.
+- A pass is issued only by an organiser's verify action. The QR holds a random code checked on the server, so screenshots or edited images can't create entries, and each code checks in once.
+- Teammates' contact details are visible only to the team lead. `/results` shows team names only.
+- Every login, decision, edit, import and check-in is recorded in the activity log with actor and IP.
+- CSV export is protected against spreadsheet formula injection.

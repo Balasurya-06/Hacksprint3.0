@@ -1,0 +1,995 @@
+"use client";
+
+import Link from "next/link";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError, errorText, formatDate, initSession } from "@/lib/api";
+import EntryPass, { type PassData } from "./EntryPass";
+import Icon, { Brand } from "@/components/ops/Icon";
+
+type PayStatus = "unpaid" | "pending" | "verified" | "rejected";
+type Submission = {
+  id: number;
+  transaction_id: string;
+  amount_inr: number;
+  paid_on: string | null;
+  status: "pending" | "verified" | "rejected";
+  reject_reason: string;
+  created_at: string;
+  reviewed_at: string | null;
+};
+type MemberRow = {
+  id: number;
+  name: string;
+  is_leader: boolean;
+  payment_status: PayStatus;
+  can_be_changed: boolean;
+  email?: string;
+  phone?: string;
+  college?: string;
+};
+type Dashboard = {
+  me: MemberRow & {
+    email: string;
+    phone: string;
+    college: string;
+    submission: Submission | null;
+    pass_ready: boolean;
+    medical_note: string;
+    medical_updated_at: string | null;
+  };
+  team: { code: string; name: string; status: "shortlisted" | "waitlist" | "withdrawn"; track: string; size: number; max_size: number; paid: number; members: MemberRow[] };
+  config: { payments_open: boolean; team_edits_open: boolean; fee_inr: number; payment_deadline: string | null; deadline_passed: boolean; announcement: string };
+  payment_url: string | null;
+};
+
+const STATUS_LABEL: Record<PayStatus, string> = {
+  unpaid: "Not paid",
+  pending: "Verifying",
+  verified: "Paid",
+  rejected: "Rejected",
+};
+
+function Badge({ status }: { status: PayStatus }) {
+  return <span className={`ops-badge ops-badge--${status}`}>{STATUS_LABEL[status]}</span>;
+}
+
+type TabId = "overview" | "payment" | "team" | "checklist" | "medical" | "help";
+
+export default function ParticipantPortal() {
+  const [stage, setStage] = useState<"loading" | "email" | "code" | "dash">("loading");
+  const [dash, setDash] = useState<Dashboard | null>(null);
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+
+  const loadDashboard = useCallback(async () => {
+    try {
+      const d = await api<Dashboard>("me");
+      setDash(d);
+      setStage("dash");
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        setDash(null);
+        setStage("email");
+        return false;
+      }
+      setError(errorText(e));
+      setStage((s) => (s === "loading" ? "email" : s));
+      return false;
+    }
+  }, []);
+
+  useEffect(() => {
+    initSession()
+      .catch(() => undefined)
+      .finally(() => loadDashboard());
+  }, [loadDashboard]);
+
+  // Pick up a verification that happened while the tab was in the background.
+  useEffect(() => {
+    if (stage !== "dash") return;
+    const onFocus = () => {
+      if (document.visibilityState === "visible") loadDashboard();
+    };
+    document.addEventListener("visibilitychange", onFocus);
+    return () => document.removeEventListener("visibilitychange", onFocus);
+  }, [stage, loadDashboard]);
+
+  const logout = async () => {
+    await api("auth/logout", { method: "POST" }).catch(() => undefined);
+    setDash(null);
+    setStage("email");
+  };
+
+  if (stage === "loading")
+    return (
+      <div className="ops-app">
+        <div className="ops-spinner" aria-label="Loading" style={{ marginTop: "40vh" }} />
+      </div>
+    );
+
+  if (stage === "dash" && dash) return <PortalShell dash={dash} setDash={setDash} reload={loadDashboard} logout={logout} />;
+
+  return (
+    <div className="ops-app">
+      <header className="ops-portal-bar">
+        <Brand sub="Participant dashboard" />
+        <Link href="/#results" className="ops-btn ops-btn--sm">
+          Check result
+        </Link>
+      </header>
+      <main className="ops-portal ops-portal--center">
+        <LoginCard
+          stage={stage === "code" ? "code" : "email"}
+          email={email}
+          setEmail={setEmail}
+          onSent={() => setStage("code")}
+          onBack={() => setStage("email")}
+          onLoggedIn={loadDashboard}
+          initialError={error}
+        />
+      </main>
+    </div>
+  );
+}
+
+/* ── App shell: sidebar + top bar, same layout as the organiser console ── */
+function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDash: (d: Dashboard) => void; reload: () => Promise<boolean>; logout: () => void }) {
+  const [tab, setTab] = useState<TabId>("overview");
+  const [refreshing, setRefreshing] = useState(false);
+  const { me, team } = dash;
+  const status = me.payment_status;
+  const verified = status === "verified";
+  const needsAction = status === "unpaid" || status === "rejected";
+
+  const tabs: { id: TabId; label: string; title: string; hint: string; icon: string; group: string; flag?: string }[] = [
+    { id: "overview", label: "Overview", title: "Overview", hint: "Your final-round status at a glance", icon: "grid", group: "Dashboard" },
+    {
+      id: "payment",
+      label: verified ? "Entry pass" : "Pay entry fee",
+      title: verified ? "Your entry pass" : "Pay your entry fee",
+      hint: verified ? "Show this QR at the gate with your college ID" : "Pay on the college page, then submit your transaction ID",
+      icon: verified ? "ticket" : "rupee",
+      group: "Final round",
+      flag: needsAction ? "!" : undefined,
+    },
+    { id: "team", label: "My team", title: "Your team", hint: `${team.code} · ${team.paid} of ${team.size} members paid`, icon: "users", group: "Final round" },
+    { id: "checklist", label: "Before you come", title: "Before you come", hint: "What to bring to the final round at KAHE", icon: "list", group: "Event day" },
+    { id: "medical", label: "Medical & needs", title: "Medical & special needs", hint: "Private: only the organisers' medical desk sees this", icon: "heart", group: "Event day" },
+    { id: "help", label: "Help & contact", title: "Help & contact", hint: "Reach the organisers", icon: "phone", group: "Support" },
+  ];
+  const active = tabs.find((t) => t.id === tab) || tabs[0];
+  const groups = [...new Set(tabs.map((t) => t.group))];
+
+  const refresh = async () => {
+    setRefreshing(true);
+    await reload();
+    setRefreshing(false);
+  };
+
+  return (
+    <div className="ops-app ops-app--admin">
+      <aside className="ops-side">
+        <Brand sub="Participant dashboard" />
+        <nav className="ops-side-nav" aria-label="Dashboard sections">
+          {groups.map((g) => (
+            <div key={g} style={{ display: "contents" }}>
+              <p className="ops-side-label">{g}</p>
+              {tabs
+                .filter((t) => t.group === g)
+                .map((t) => (
+                  <button key={t.id} className={`ops-side-item ${active.id === t.id ? "is-active" : ""}`} onClick={() => setTab(t.id)} aria-current={active.id === t.id ? "page" : undefined}>
+                    <Icon name={t.icon} /> {t.label}
+                    {t.flag && <em aria-label="Action needed">{t.flag}</em>}
+                  </button>
+                ))}
+            </div>
+          ))}
+        </nav>
+        <div className="ops-side-user">
+          <b>{me.name}</b>
+          <span className="ops-small">
+            {team.code} · {me.is_leader ? "Team lead" : "Team member"}
+          </span>
+          <button className="ops-btn ops-btn--sm ops-btn--block" style={{ marginTop: 10 }} onClick={logout}>
+            <Icon name="logout" /> Log out
+          </button>
+        </div>
+      </aside>
+
+      <div className="ops-main">
+        <header className="ops-topbar">
+          <div>
+            <h1>{active.title}</h1>
+            <p>{active.hint}</p>
+          </div>
+          <div className="ops-actions">
+            <Badge status={status} />
+            <button className="ops-btn ops-btn--sm" onClick={refresh} disabled={refreshing} aria-label="Refresh status">
+              {refreshing ? "…" : "↻"}
+            </button>
+            <button className="ops-btn ops-btn--sm" onClick={logout} aria-label="Log out">
+              <Icon name="logout" />
+            </button>
+          </div>
+        </header>
+        <div className="ops-content">
+          {active.id === "overview" && <OverviewView dash={dash} go={setTab} />}
+          {active.id === "payment" && <PaymentView dash={dash} setDash={setDash} />}
+          {active.id === "team" && (
+            <div style={{ maxWidth: 860 }}>
+              <TeamPanel dash={dash} setDash={setDash} />
+            </div>
+          )}
+          {active.id === "checklist" && (
+            <div style={{ maxWidth: 860 }}>
+              <ChecklistCard />
+            </div>
+          )}
+          {active.id === "medical" && (
+            <div style={{ maxWidth: 860 }}>
+              <MedicalCard dash={dash} setDash={setDash} />
+            </div>
+          )}
+          {active.id === "help" && <HelpCard teamCode={team.code} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Login (email → 6-digit code) ───────────────────────────────────── */
+function LoginCard(props: {
+  stage: "email" | "code";
+  email: string;
+  setEmail: (v: string) => void;
+  onSent: () => void;
+  onBack: () => void;
+  onLoggedIn: () => Promise<boolean>;
+  initialError: string;
+}) {
+  const { stage, email, setEmail, onSent, onBack, onLoggedIn, initialError } = props;
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(initialError);
+  const [info, setInfo] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const send = async (e?: FormEvent) => {
+    e?.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api<{ message: string }>("auth/request-code", { body: { email } });
+      setInfo(r.message);
+      setCooldown(60);
+      setCode("");
+      onSent();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verify = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api("auth/verify-code", { body: { email, code } });
+      await onLoggedIn();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="ops-card ops-card--accent">
+      <p className="ops-eyebrow">Final round · Participant portal</p>
+      <h1 className="ops-h1" style={{ fontSize: "clamp(2rem, 6vw, 2.8rem)" }}>
+        {stage === "email" ? "Log in" : "Enter your code"}
+      </h1>
+      {stage === "email" ? (
+        <form className="ops-form" onSubmit={send} style={{ marginTop: 14 }}>
+          <p className="ops-muted">
+            Only members of <b>shortlisted teams</b> can log in. Use the email address you registered with. We&apos;ll send you a one-time code. No password needed.
+          </p>
+          <label className="ops-field">
+            <span>Email address</span>
+            <input className="ops-input" type="email" inputMode="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+          </label>
+          {error && <div className="ops-alert ops-alert--error">{error}</div>}
+          <button className="ops-btn ops-btn--primary ops-btn--block" disabled={busy || !email}>
+            {busy ? "Sending…" : "Send login code"}
+          </button>
+          <p className="ops-small">
+            Not sure if you made it? <Link className="ops-link" href="/#results">Check your result</Link> on the home page.
+          </p>
+        </form>
+      ) : (
+        <form className="ops-form" onSubmit={verify} style={{ marginTop: 14 }}>
+          {info && <div className="ops-alert">{info}</div>}
+          <label className="ops-field">
+            <span>6-digit code sent to {email}</span>
+            <input
+              className="ops-input ops-input--code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="\d{6}"
+              maxLength={6}
+              required
+              autoFocus
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            />
+          </label>
+          {error && <div className="ops-alert ops-alert--error">{error}</div>}
+          <button className="ops-btn ops-btn--primary ops-btn--block" disabled={busy || code.length !== 6}>
+            {busy ? "Checking…" : "Log in"}
+          </button>
+          <div className="ops-actions" style={{ justifyContent: "space-between" }}>
+            <button type="button" className="ops-link" onClick={onBack}>
+              ← Use a different email
+            </button>
+            <button type="button" className="ops-link" onClick={() => send()} disabled={cooldown > 0 || busy}>
+              {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/* ── Dashboard ──────────────────────────────────────────────────────── */
+function useCountdown(iso: string | null) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!iso) return;
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, [iso]);
+  if (!iso) return null;
+  const ms = new Date(iso).getTime() - now;
+  if (ms <= 0) return "Closed";
+  const d = Math.floor(ms / 86_400_000);
+  const h = Math.floor((ms % 86_400_000) / 3_600_000);
+  return d > 0 ? `${d}d ${h}h left` : `${h}h ${Math.floor((ms % 3_600_000) / 60_000)}m left`;
+}
+
+const STATUS_TEXT: Record<PayStatus, string> = {
+  unpaid: "Pay your entry fee to confirm your seat.",
+  pending: "Payment submitted. We're verifying it with the college's records.",
+  verified: "You're confirmed. Your entry pass is ready.",
+  rejected: "We couldn't verify your payment. Please check and resubmit.",
+};
+
+function progressSteps(dash: Dashboard) {
+  const { me, config } = dash;
+  const status = me.payment_status;
+  return [
+    { label: "Logged in", done: true },
+    { label: `Pay ₹${config.fee_inr} on the official college payment page`, done: status === "pending" || status === "verified" },
+    { label: "Submit your transaction ID here", done: status === "pending" || status === "verified" },
+    { label: "Organisers match it with the college's payment records", done: status === "verified" },
+    { label: "Download your personal entry pass", done: me.pass_ready },
+  ];
+}
+
+function ProgressCard({ dash }: { dash: Dashboard }) {
+  const steps = progressSteps(dash);
+  const current = steps.findIndex((s) => !s.done);
+  const { config } = dash;
+  return (
+    <div className="ops-card">
+      <h2 className="ops-h2" style={{ marginBottom: 12 }}>
+        Your progress
+      </h2>
+      <ol className="ops-steps">
+        {steps.map((s, i) => (
+          <li key={s.label} className={s.done ? "is-done" : i === current ? "is-current" : ""}>
+            {s.label}
+          </li>
+        ))}
+      </ol>
+      {config.payment_deadline && (
+        <p className="ops-small" style={{ marginTop: 12 }}>
+          Deadline: <b className="ops-mono">{formatDate(config.payment_deadline)}</b>. Unpaid seats may be given to waitlisted teams.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function RuleNotice() {
+  return (
+    <div className="ops-alert ops-alert--rule" style={{ marginBottom: 18 }}>
+      <Icon name="alert" />
+      <span>
+        <b>Do not change your team members without the organisers&apos; permission.</b> The team that was shortlisted is the team that competes. If someone can&apos;t attend, call or email the organisers <i>before</i> making any change.
+      </span>
+    </div>
+  );
+}
+
+function OverviewView({ dash, go }: { dash: Dashboard; go: (t: TabId) => void }) {
+  const { me, team, config } = dash;
+  const status = me.payment_status;
+  const countdown = useCountdown(config.payment_deadline);
+  const verified = status === "verified";
+
+  return (
+    <>
+      <section className="ops-hero">
+        <div className="ops-hero-card">
+          <p className="ops-eyebrow">
+            {team.code} · {team.name}
+          </p>
+          <h1>Hi, {me.name.split(" ")[0]}</h1>
+          <p className="ops-muted" style={{ marginBottom: 12 }}>
+            {me.is_leader ? "Team lead" : "Team member"} · {me.email}
+            {team.track ? ` · ${team.track}` : ""}
+          </p>
+          <div className="ops-actions">
+            <Badge status={status} />
+            <span className="ops-small">{STATUS_TEXT[status]}</span>
+          </div>
+          <div className="ops-actions" style={{ marginTop: 16 }}>
+            <button className={`ops-btn ${verified ? "ops-btn--good" : "ops-btn--primary"}`} onClick={() => go("payment")}>
+              <Icon name={verified ? "ticket" : "rupee"} /> {verified ? "Open my entry pass" : status === "pending" ? "View my payment" : `Pay ₹${config.fee_inr}`}
+            </button>
+            <button className="ops-btn" onClick={() => go("team")}>
+              <Icon name="users" /> My team
+            </button>
+          </div>
+        </div>
+        <div className="ops-kpis">
+          <div className={`ops-stat ${verified ? "ops-stat--good" : status === "rejected" ? "ops-stat--bad" : "ops-stat--warn"}`}>
+            <b>{STATUS_LABEL[status]}</b>
+            <span>My payment</span>
+          </div>
+          <div className={`ops-stat ${team.paid === team.size && team.size > 0 ? "ops-stat--good" : ""}`}>
+            <b>
+              {team.paid}/{team.size}
+            </b>
+            <span>Team members paid</span>
+          </div>
+          <div className="ops-stat">
+            <b>₹{config.fee_inr}</b>
+            <span>Fee per member</span>
+          </div>
+          <div className={`ops-stat ${countdown === "Closed" ? "ops-stat--bad" : ""}`}>
+            <b style={{ fontSize: countdown && countdown.length > 8 ? "1.35rem" : undefined }}>{countdown || "TBA"}</b>
+            <span>Payment deadline</span>
+          </div>
+        </div>
+      </section>
+
+      {config.announcement && (
+        <div className="ops-alert ops-alert--warn" style={{ marginBottom: 14, whiteSpace: "pre-line" }}>
+          <b>Announcement:</b> {config.announcement}
+        </div>
+      )}
+      <RuleNotice />
+
+      <div className="ops-dash">
+        <div>
+          <ProgressCard dash={dash} />
+        </div>
+        <div>
+          <div className="ops-card">
+            <div className="ops-card-head">
+              <div>
+                <h2 className="ops-h2">Team status</h2>
+                <p className="ops-small">
+                  {team.paid} of {team.size} members paid
+                </p>
+              </div>
+              <button className="ops-btn ops-btn--sm" onClick={() => go("team")}>
+                Details →
+              </button>
+            </div>
+            <div className="ops-progress" style={{ marginBottom: 14 }}>
+              <i style={{ width: `${team.size ? (team.paid / team.size) * 100 : 0}%` }} />
+            </div>
+            <div className="ops-members">
+              {team.members.map((m) => (
+                <div key={m.id} className={`ops-member ${m.id === me.id ? "is-me" : ""}`}>
+                  <span className="ops-member-name">
+                    {m.name} {m.id === me.id && <span className="ops-small">(you)</span>}
+                  </span>
+                  <div className="ops-actions">
+                    {m.is_leader && <span className="ops-badge ops-badge--lead">Lead</span>}
+                    <Badge status={m.payment_status} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="ops-card">
+            <h2 className="ops-h2" style={{ marginBottom: 10 }}>
+              Quick links
+            </h2>
+            <div className="ops-actions">
+              <button className="ops-btn ops-btn--sm" onClick={() => go("checklist")}>
+                <Icon name="list" /> Before you come
+              </button>
+              <button className="ops-btn ops-btn--sm" onClick={() => go("medical")}>
+                <Icon name="heart" /> Medical needs
+              </button>
+              <button className="ops-btn ops-btn--sm" onClick={() => go("help")}>
+                <Icon name="phone" /> Help
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function PaymentView({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboard) => void }) {
+  const status = dash.me.payment_status;
+  return (
+    <>
+      {dash.config.announcement && (
+        <div className="ops-alert ops-alert--warn" style={{ marginBottom: 14, whiteSpace: "pre-line" }}>
+          <b>Announcement:</b> {dash.config.announcement}
+        </div>
+      )}
+      <div className="ops-dash">
+        <div>
+          <div className="ops-card ops-card--accent">
+            <div className="ops-card-head">
+              <h2 className="ops-h2">{status === "verified" ? "Your entry pass" : "Pay your entry fee"}</h2>
+              <Badge status={status} />
+            </div>
+            {status === "verified" ? <PassPanel /> : <PaymentPanel dash={dash} setDash={setDash} />}
+          </div>
+        </div>
+        <div>
+          <ProgressCard dash={dash} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function HelpCard({ teamCode }: { teamCode: string }) {
+  return (
+    <div className="ops-grid ops-grid--2" style={{ maxWidth: 960 }}>
+      <div className="ops-card ops-card--accent">
+        <h2 className="ops-h2" style={{ marginBottom: 8 }}>
+          Talk to the organisers
+        </h2>
+        <p className="ops-muted">
+          Always mention your team code <b className="ops-mono">{teamCode}</b> so we can find you quickly.
+        </p>
+        <div className="ops-actions" style={{ marginTop: 14 }}>
+          <a className="ops-btn ops-btn--primary" href="tel:+919597075831">
+            <Icon name="phone" /> +91 95970 75831
+          </a>
+          <a className="ops-btn" href="mailto:hacksprint.official@gmail.com">
+            Email us
+          </a>
+        </div>
+      </div>
+      <div className="ops-card">
+        <h2 className="ops-h2" style={{ marginBottom: 10 }}>
+          Common questions
+        </h2>
+        <ul className="ops-rules">
+          <li>
+            <Icon name="rupee" />
+            <span>
+              <b>Paid but entered the wrong ID?</b> Email us a screenshot of your receipt with your team code.
+            </span>
+          </li>
+          <li>
+            <Icon name="clock" />
+            <span>
+              <b>How long does verification take?</b> Usually less than a day. You&apos;ll get an email when your pass is ready.
+            </span>
+          </li>
+          <li>
+            <Icon name="users" />
+            <span>
+              <b>A teammate can&apos;t come?</b> Contact us before changing anyone. Changes need the organisers&apos; permission.
+            </span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function ChecklistCard() {
+  return (
+    <div className="ops-card">
+      <h2 className="ops-h2" style={{ marginBottom: 4 }}>
+        Before you come
+      </h2>
+      <p className="ops-small" style={{ marginBottom: 12 }}>
+        Final round, KAHE Coimbatore · on-site verification at the gate
+      </p>
+      <ul className="ops-rules">
+        <li>
+          <Icon name="id" />
+          <span>
+            <b>Bring your college ID card and your Aadhaar card.</b> Both are checked with your entry pass at on-site verification. No entry without them.
+          </span>
+        </li>
+        <li>
+          <Icon name="ticket" />
+          <span>
+            <b>Your personal entry pass</b> on your phone or printed. Each pass works once and only for you.
+          </span>
+        </li>
+        <li>
+          <Icon name="laptop" />
+          <span>
+            <b>Bring all the equipment your project needs:</b> laptop, charger, extension cord, mouse, hardware kits, sensors, cables and anything else you&apos;ll build with. We can&apos;t provide personal equipment.
+          </span>
+        </li>
+        <li>
+          <Icon name="pill" />
+          <span>
+            <b>Medical needs:</b> if you take regular medicines (tablets, inhaler, etc.), bring enough for the whole event. If you have a condition or need anything, tell us beforehand using the form below so we can be ready.
+          </span>
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+function MedicalCard({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboard) => void }) {
+  const saved = dash.me.medical_note;
+  const [note, setNote] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setMsg("");
+    try {
+      const d = await api<Dashboard>("me/medical", { body: { note } });
+      setDash(d);
+      setMsg(note.trim() ? "Saved. The organisers' medical desk can see it." : "Removed.");
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="ops-card ops-form" onSubmit={save}>
+      <div>
+        <h2 className="ops-h2" style={{ marginBottom: 4 }}>
+          <Icon name="heart" /> Medical / special needs
+        </h2>
+        <p className="ops-small">
+          Optional and private. Only the organisers&apos; medical desk sees this. E.g. &quot;Asthma, carry an inhaler&quot;, &quot;Diabetic&quot;, &quot;Food allergy: peanuts&quot;, &quot;Need wheelchair access&quot;.
+        </p>
+      </div>
+      <textarea className="ops-textarea" maxLength={600} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Nothing to share? Leave this empty." />
+      {msg && <div className="ops-alert ops-alert--ok">{msg}</div>}
+      {error && <div className="ops-alert ops-alert--error">{error}</div>}
+      <div className="ops-actions" style={{ justifyContent: "space-between" }}>
+        <span className="ops-small">{dash.me.medical_updated_at ? `Last updated ${formatDate(dash.me.medical_updated_at)}` : ""}</span>
+        <button className="ops-btn ops-btn--sm ops-btn--primary" disabled={busy || note.trim() === saved.trim()}>
+          {busy ? "Saving…" : "Save"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function CopyRow({ label, value }: { label: string; value: string }) {
+  const [done, setDone] = useState(false);
+  if (!value) return null;
+  return (
+    <div className="ops-field">
+      <span>{label}</span>
+      <div className="ops-copy">
+        <code>{value}</code>
+        <button
+          type="button"
+          className="ops-btn ops-btn--sm"
+          onClick={() => {
+            navigator.clipboard?.writeText(value).then(() => {
+              setDone(true);
+              setTimeout(() => setDone(false), 1500);
+            });
+          }}
+        >
+          {done ? "Copied ✓" : "Copy"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboard) => void }) {
+  const { me, team, config, payment_url } = dash;
+  const sub = me.submission;
+  const [txn, setTxn] = useState("");
+  const [paidOn, setPaidOn] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [opened, setOpened] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const today = new Date().toISOString().slice(0, 10);
+
+  if (me.payment_status === "pending" && sub) {
+    return (
+      <div className="ops-form">
+        <div className="ops-alert">We&apos;ve got your transaction ID. The organisers are matching it with the college&apos;s payment records. You&apos;ll get an email as soon as your pass is ready. This usually takes less than a day.</div>
+        <dl className="ops-kv">
+          <dt>Transaction</dt>
+          <dd className="ops-mono">{sub.transaction_id}</dd>
+          <dt>Amount</dt>
+          <dd>₹{sub.amount_inr}</dd>
+          <dt>Submitted</dt>
+          <dd>{formatDate(sub.created_at)}</dd>
+        </dl>
+        <p className="ops-small">Entered the wrong ID? Email us with a screenshot of your receipt and your team code.</p>
+      </div>
+    );
+  }
+
+  if (!config.payments_open) {
+    return (
+      <div className="ops-alert ops-alert--warn">
+        {config.deadline_passed ? "The payment deadline has passed. Contact the organisers if you already paid." : "Payments aren't open yet. We'll email you when they are."}
+      </div>
+    );
+  }
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const d = await api<Dashboard>("me/payment", { body: { transaction_id: txn.trim(), paid_on: paidOn || null } });
+      setDash(d);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="ops-form">
+      {me.payment_status === "rejected" && sub && (
+        <div className="ops-alert ops-alert--error">
+          We couldn&apos;t verify <b className="ops-mono">{sub.transaction_id}</b>: {sub.reject_reason}. Please check your receipt and submit the correct ID below.
+        </div>
+      )}
+
+      <p className="ops-muted">
+        Each member pays <b>₹{config.fee_inr}</b> for themselves on the official KAHE (DigiCampus / Razorpay) payment page. Your details are filled in automatically. If a field is empty, copy it from here:
+      </p>
+      <CopyRow label="Your name" value={me.name} />
+      <CopyRow label="Email" value={me.email} />
+      <CopyRow label="Phone" value={me.phone} />
+      <CopyRow label="Team code & name" value={`${team.code} ${team.name}`} />
+
+      {payment_url && (
+        <a
+          className="ops-btn ops-btn--primary ops-btn--block"
+          href={payment_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => {
+            setOpened(true);
+            setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 400);
+          }}
+        >
+          Pay ₹{config.fee_inr} now ↗
+        </a>
+      )}
+      <p className="ops-small">Opens the college payment page in a new tab. Pay only once, for yourself. Keep the success screen open or take a screenshot.</p>
+
+      <form ref={formRef} className="ops-form" onSubmit={submit} style={{ marginTop: 8, paddingTop: 16, borderTop: "1px solid var(--line)" }}>
+        <h3 className="ops-h2" style={{ fontSize: "1.15rem" }}>
+          {opened ? "Done paying? " : "Already paid? "}Submit your transaction ID
+        </h3>
+        <label className="ops-field">
+          <span>Transaction / Payment ID</span>
+          <input className="ops-input ops-mono" required maxLength={60} value={txn} onChange={(e) => setTxn(e.target.value)} placeholder="pay_XXXXXXXXXXXXXX" autoComplete="off" spellCheck={false} />
+        </label>
+        <p className="ops-small" style={{ marginTop: -6 }}>
+          Find it on the payment success screen or in the receipt email/SMS from Razorpay. It usually starts with <code className="ops-mono">pay_</code>. Don&apos;t enter your bank&apos;s UPI reference number unless the receipt has no other ID.
+        </p>
+        <label className="ops-field">
+          <span>Payment date (optional)</span>
+          <input className="ops-input" type="date" min="2026-01-01" max={today} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
+        </label>
+        <label className="ops-check">
+          <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />I paid ₹{config.fee_inr} for myself ({me.name}) and this ID is from my own receipt.
+        </label>
+        {error && <div className="ops-alert ops-alert--error">{error}</div>}
+        <button className="ops-btn ops-btn--good ops-btn--block" disabled={busy || !confirm || txn.trim().length < 6}>
+          {busy ? "Submitting…" : "Submit for verification"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function PassPanel() {
+  const [pass, setPass] = useState<PassData | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api<PassData>("me/pass").then(setPass).catch((e) => setError(errorText(e)));
+  }, []);
+  if (error) return <div className="ops-alert ops-alert--error">{error}</div>;
+  if (!pass) return <div className="ops-spinner" aria-label="Loading pass" />;
+  return (
+    <>
+      <div className="ops-alert ops-alert--ok" style={{ marginBottom: 16 }}>
+        Payment verified. See you at the final round!
+      </div>
+      <EntryPass data={pass} />
+    </>
+  );
+}
+
+/* ── Team panel (lead can edit unpaid members) ──────────────────────── */
+type EditTarget = { mode: "add" } | { mode: "edit"; member: MemberRow };
+
+function TeamPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboard) => void }) {
+  const { me, team, config } = dash;
+  const [edit, setEdit] = useState<EditTarget | null>(null);
+  const [error, setError] = useState("");
+  const canEdit = me.is_leader && config.team_edits_open && team.status !== "withdrawn";
+
+  const remove = async (m: MemberRow) => {
+    if (!window.confirm(`Remove ${m.name} from the team? They will no longer be able to log in.`)) return;
+    setError("");
+    try {
+      setDash(await api<Dashboard>(`me/team/members/${m.id}`, { method: "DELETE" }));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  return (
+    <div className="ops-card">
+      <div className="ops-card-head">
+        <div>
+          <h2 className="ops-h2">Your team</h2>
+          <p className="ops-small">
+            {team.paid} of {team.size} members paid
+          </p>
+        </div>
+        {canEdit && team.size < team.max_size && (
+          <button className="ops-btn ops-btn--sm" onClick={() => setEdit({ mode: "add" })}>
+            + Add member
+          </button>
+        )}
+      </div>
+      <div className="ops-progress" style={{ marginBottom: 16 }}>
+        <i style={{ width: `${team.size ? (team.paid / team.size) * 100 : 0}%` }} />
+      </div>
+      <div className="ops-members">
+        {team.members.map((m) => (
+          <div key={m.id} className={`ops-member ${m.id === me.id ? "is-me" : ""}`}>
+            <div>
+              <div className="ops-member-name">
+                {m.name} {m.id === me.id && <span className="ops-small">(you)</span>}
+              </div>
+              {m.email && <div className="ops-small">{m.email}{m.phone ? ` · ${m.phone}` : ""}</div>}
+            </div>
+            <div className="ops-actions">
+              {m.is_leader && <span className="ops-badge ops-badge--lead">Lead</span>}
+              <Badge status={m.payment_status} />
+              {canEdit && m.can_be_changed && (
+                <>
+                  <button className="ops-btn ops-btn--sm" onClick={() => setEdit({ mode: "edit", member: m })}>
+                    Edit
+                  </button>
+                  {!m.is_leader && (
+                    <button className="ops-btn ops-btn--sm ops-btn--danger" onClick={() => remove(m)}>
+                      Remove
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+      {error && <div className="ops-alert ops-alert--error" style={{ marginTop: 12 }}>{error}</div>}
+      <p className="ops-small" style={{ marginTop: 14 }}>
+        {me.is_leader && config.team_edits_open
+          ? "The organisers have allowed changes: you can correct or replace members who haven't paid yet. Only do this with their permission. A replaced member's old login stops working."
+          : "Need to fix a name or replace a member? Contact the organisers first. Changes are made only with their permission."}
+      </p>
+      {edit && <MemberModal target={edit} isLeadSelf={edit.mode === "edit" && edit.member.id === me.id} onClose={() => setEdit(null)} onSaved={(d) => { setDash(d); setEdit(null); }} />}
+    </div>
+  );
+}
+
+function MemberModal({ target, isLeadSelf, onClose, onSaved }: { target: EditTarget; isLeadSelf: boolean; onClose: () => void; onSaved: (d: Dashboard) => void }) {
+  const initial = target.mode === "edit" ? target.member : null;
+  const [form, setForm] = useState({ name: initial?.name || "", email: initial?.email || "", phone: initial?.phone || "", college: initial?.college || "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const d =
+        target.mode === "add"
+          ? await api<Dashboard>("me/team/members", { body: form })
+          : await api<Dashboard>(`me/team/members/${target.member.id}`, { method: "PATCH", body: form });
+      onSaved(d);
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
+
+  return (
+    <div className="ops-modal" role="dialog" aria-modal="true" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <form className="ops-modal-card ops-form" onSubmit={save}>
+        <h2 className="ops-h2">{target.mode === "add" ? "Add a member" : `Edit ${initial?.name}`}</h2>
+        {target.mode === "edit" && !isLeadSelf && (
+          <p className="ops-small">To replace this member with someone else, change the name, email and phone to the new person&apos;s details.</p>
+        )}
+        <label className="ops-field">
+          <span>Full name</span>
+          <input className="ops-input" required minLength={2} maxLength={80} value={form.name} onChange={set("name")} />
+        </label>
+        <label className="ops-field">
+          <span>Email (they log in with this)</span>
+          <input className="ops-input" type="email" required maxLength={254} value={form.email} onChange={set("email")} disabled={isLeadSelf} />
+        </label>
+        <div className="ops-row">
+          <label className="ops-field">
+            <span>Mobile</span>
+            <input className="ops-input" type="tel" inputMode="tel" required maxLength={15} value={form.phone} onChange={set("phone")} />
+          </label>
+          <label className="ops-field">
+            <span>College</span>
+            <input className="ops-input" maxLength={120} value={form.college} onChange={set("college")} />
+          </label>
+        </div>
+        {error && <div className="ops-alert ops-alert--error">{error}</div>}
+        <div className="ops-actions" style={{ justifyContent: "flex-end" }}>
+          <button type="button" className="ops-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="ops-btn ops-btn--primary" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
