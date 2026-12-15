@@ -23,9 +23,10 @@ that doesn't carry `PROXY_SHARED_SECRET`, so the backend can't be called around 
 | `/portal` | Participants | Email + common password login, prefilled payment link, submit transaction ID, status, team edits (lead), entry pass |
 | `/admin` | Admin / coordinators | Overview, payment verification, college payment list, teams, medical notes, gate check-in, coordinators, settings, activity log |
 
-**Who can log in to `/portal`:** only members of teams with status *shortlisted*, and only after
-the admin publishes the results. They use their registered email plus the one password set in
-`PARTICIPANT_COMMON_PASSWORD`; invitation emails include it. Waitlist teams can't log in until you move them to shortlisted.
+**Who can log in to `/portal`:** any member of a team with status *shortlisted*, as soon as the admin
+adds them, even before the results are published. They use their registered email plus the one password
+set in `PARTICIPANT_COMMON_PASSWORD`; invitation emails include it. Waitlist teams can't log in until
+you move them to shortlisted.
 
 **Admin login:** the addresses in `ADMIN_LOGIN_EMAILS` (comma-separated) log in at `/admin` with the shared admin password (`ADMIN_COMMON_PASSWORD`) and get full access. An admin account is created for each address on first login. Coordinators (created by an admin in the console) use a username and password.
 
@@ -96,7 +97,7 @@ the same `EMAIL_*` variables.
 - [ ] Ask the college accounts office for a **daily payment report** (CSV/Excel) with payment ID, amount, status, email, phone.
 - [ ] Open the rzp.io link in a browser and copy the final `pages.razorpay.com/...` address. Paste it in **Settings → Payment link**. Press **Test prefilled link** and check name/email/phone appear filled. If they don't, set the field names the page uses (or clear them; participants can copy their details from the portal).
 - [ ] **Teams & members → ⬇ Excel template**. Fill one row per team (Team Name, College, Track, Team Status, Lead Name/Email/Phone, Member 2–5 Name/Email/Phone), then **Import → Check file → Import**.
-- [ ] Set **payment deadline** and an announcement, switch on **Accept payments**, then **Overview → Publish results** (this also opens participant login).
+- [ ] Set **payment deadline** and an announcement, switch on **Accept payments**, then **Overview → Publish results**.
 - [ ] Add coordinators (e.g. "Payment verifier" preset = payments + receipts) under **Coordinators**.
 - [ ] Do one real ₹300 payment yourselves end to end before announcing.
 - [ ] **Overview → Email invitations**, then post the `/results` link on WhatsApp / Instagram / communities.

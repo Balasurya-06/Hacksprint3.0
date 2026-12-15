@@ -330,14 +330,11 @@ class CoordinatorAndRulesTests(Base):
         r = self.post(admin, "/api/admin/staff", {"username": "weak", "password": "123", "permissions": ["checkin"]})
         self.assertEqual(r.status_code, 400)
 
-    def test_login_only_shortlisted_after_publish(self):
+    def test_login_any_time_but_only_shortlisted(self):
         cfg = SiteConfig.load()
         cfg.results_published = False
         cfg.save()
-        r = self.post(self.c(), "/api/auth/login", {"email": "arun@example.com", "password": PASSWORD})
-        self.assertEqual(r.status_code, 400)
-        cfg.results_published = True
-        cfg.save()
+        self.login_member("arun@example.com")  # results not published: login works anyway
         wait = Team.objects.create(code="HS3-T009", name="Waiters", status=Team.Status.WAITLIST)
         Member.objects.create(team=wait, name="Wait Person", email="wait@example.com", is_leader=True)
         r = self.post(self.c(), "/api/auth/login", {"email": "wait@example.com", "password": PASSWORD})
@@ -453,8 +450,8 @@ class RevealTimeTests(Base):
             self.assertEqual(self.post(client, "/api/results/check", {"team": "Viagra Coders"}).json(), {"published": False})
             self.assertFalse(client.get("/api/results").json()["published"])
             self.assertFalse(client.get("/api/session").json()["config"]["results_published"])
-            r = self.post(client, "/api/auth/login", {"email": "arun@example.com", "password": PASSWORD})
-            self.assertEqual(r.status_code, 400)
+            # Shortlisted members can log in already, and that reveals nothing publicly.
+            self.assertEqual(self.login_member("arun@example.com").get("/api/me").status_code, 200)
             # The admin preview still works, for testing.
             r = self.post(self.login_staff(), "/api/admin/results/preview", {"team": "Viagra Coders"})
             self.assertEqual(r.json()["status"], "shortlisted")

@@ -422,7 +422,7 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (msg: s
           <a className="ops-link" href="/api/admin/teams/template.xlsx">Download template (.xlsx)</a>
         </div>
         <p className="ops-small">
-          Only teams with status <b>shortlisted</b> (or empty) can log in and pay, and only after you publish the results. Use <b>waitlist</b> for reserve teams. A file with one row per member (Team Name, Member Name, Email, Phone, Role = Lead, College) also works. Check the file first: nothing is saved if any row has a problem.
+          Only teams with status <b>shortlisted</b> (or empty) can log in and pay. They can log in as soon as you add them, even before the results are published. Use <b>waitlist</b> for reserve teams. A file with one row per member (Team Name, Member Name, Email, Phone, Role = Lead, College) also works. Check the file first: nothing is saved if any row has a problem.
         </p>
         <input className="ops-input" type="file" accept=".csv,.xlsx" onChange={(e) => { setFile(e.target.files?.[0] || null); setResult(null); }} />
         {error && <div className="ops-alert ops-alert--error">{error}</div>}

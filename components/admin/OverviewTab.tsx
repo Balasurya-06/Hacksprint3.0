@@ -37,11 +37,11 @@ export default function OverviewTab({ go, can }: { go: (tab: string) => void; ca
 
   const togglePublish = async () => {
     const next = !published;
-    if (!window.confirm(next ? "Publish the results? They stay locked for the public until 5 Jan 2027, 5:00 PM, then teams can check them on the home page and log in." : "Hide the results? Teams won't be able to check them or log in.")) return;
+    if (!window.confirm(next ? "Publish the results? They stay locked for the public until 5 Jan 2027, 5:00 PM, then teams can check them on the home page." : "Hide the results? Teams won't be able to check them. Shortlisted members can still log in.")) return;
     try {
       const r = await api<Cfg>("admin/config", { method: "PATCH", body: { results_published: next } });
       applyCfg(r);
-      setMsg(next ? (r.config.results_live ? "Results are live. Teams can check them on the home page (hacksprint.tech/#results) and log in." : "Results published. They go live automatically on 5 Jan 2027 at 5:00 PM. Test the reveal under Result reveal preview.") : "Results hidden.");
+      setMsg(next ? (r.config.results_live ? "Results are live. Teams can check them on the home page (hacksprint.tech/#results)." : "Results published. They go live automatically on 5 Jan 2027 at 5:00 PM. Test the reveal under Result reveal preview.") : "Results hidden.");
     } catch (e) {
       setError(errorText(e));
     }
@@ -90,10 +90,10 @@ export default function OverviewTab({ go, can }: { go: (tab: string) => void; ca
             <h2 className="ops-h2">Results are {live ? "live" : published ? "published, locked until 5 Jan, 5:00 PM" : "not published yet"}</h2>
             <p className="ops-small">
               {live
-                ? "Teams can check their result on the home page and shortlisted members can log in to pay."
+                ? "Teams can check their result on the home page."
                 : published
-                  ? "Nobody outside the console can see them yet. At 5 Jan 2027, 5:00 PM they unlock on the home page and login opens, automatically."
-                  : "Import the shortlist under Teams & members, check it, then publish. The public sees nothing before 5 Jan 2027, 5:00 PM either way."}
+                  ? "Nobody outside the console can see them yet. At 5 Jan 2027, 5:00 PM they unlock on the home page automatically. Shortlisted members can already log in."
+                  : "Import the shortlist under Teams & members, check it, then publish. The public sees nothing before 5 Jan 2027, 5:00 PM either way. Shortlisted members can already log in."}
             </p>
           </div>
           <div className="ops-actions">

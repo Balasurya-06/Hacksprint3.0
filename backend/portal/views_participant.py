@@ -36,12 +36,12 @@ from .services import (
 )
 
 # One answer for every failure, so the form doesn't reveal who is registered or shortlisted.
-LOGIN_FAILED = "Wrong email or password. Use the email you registered with. Only shortlisted teams can log in, once the results are announced."
+LOGIN_FAILED = "Wrong email or password. Use the email you registered with. Only members of shortlisted teams can log in."
 
 
 def _may_log_in(member: Member | None) -> bool:
-    """Only members of shortlisted teams, and only after results are published."""
-    return bool(member and member.team.status == Team.Status.SHORTLISTED and SiteConfig.load().results_live())
+    """Any member of a shortlisted team, at any time: login doesn't wait for the results to be published."""
+    return bool(member and member.team.status == Team.Status.SHORTLISTED)
 
 
 def _key(value: str) -> str:
