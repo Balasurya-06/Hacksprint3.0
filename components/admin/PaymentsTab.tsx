@@ -28,6 +28,9 @@ function MatchCell({ row, fee }: { row: PaymentRow; fee: number }) {
   );
 }
 
+const searchText = (r: PaymentRow) =>
+  `${r.transaction_id} ${r.member.name} ${r.member.email} ${r.member.phone} ${r.team.code} ${r.team.name}`.toLowerCase();
+
 export default function PaymentsTab({ can }: { can: Can }) {
   const [rows, setRows] = useState<PaymentRow[] | null>(null);
   const [fee, setFee] = useState(300);
@@ -70,9 +73,19 @@ export default function PaymentsTab({ can }: { can: Can }) {
       if (matchOnly === "exact" && !r.match.exact) return false;
       if (matchOnly === "missing" && r.match.found) return false;
       if (!needle) return true;
-      return `${r.transaction_id} ${r.member.name} ${r.member.email} ${r.member.phone} ${r.team.code} ${r.team.name}`.toLowerCase().includes(needle);
+      return searchText(r).includes(needle);
     });
   }, [rows, filter, matchOnly, q]);
+
+  // Always listed under the queue, latest verification first. Follows the search box, not the two filters.
+  const verified = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const at = (r: PaymentRow) => new Date(r.reviewed_at || r.created_at).getTime();
+    return (rows || [])
+      .filter((r) => r.status === "verified" && (!needle || searchText(r).includes(needle)))
+      .sort((a, b) => at(b) - at(a));
+  }, [rows, q]);
+  const verifiedTotal = verified.reduce((sum, r) => sum + r.amount_inr, 0);
 
   const act = async (row: PaymentRow, action: "verify" | "reopen") => {
     const question =
@@ -204,6 +217,63 @@ export default function PaymentsTab({ can }: { can: Can }) {
           </table>
           {shown.length === 0 && <div className="ops-empty">Nothing here.</div>}
         </div>
+      )}
+
+      {rows && filter !== "verified" && filter !== "all" && (
+        <section style={{ marginTop: 32 }} aria-labelledby="verified-payments">
+          <h2 className="ops-h2" id="verified-payments">Verified payments ({verified.length})</h2>
+          <p className="ops-small" style={{ margin: "4px 0 12px" }}>
+            Total ₹{verifiedTotal.toLocaleString("en-IN")}{q.trim() ? " for this search" : ""} · latest first
+          </p>
+          <div className="ops-table-wrap">
+            <table className="ops-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Participant</th>
+                  <th>Team</th>
+                  <th>Transaction ID</th>
+                  <th>Amount</th>
+                  <th>Verified</th>
+                  {can(null) && <th>Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {verified.map((r, i) => (
+                  <tr key={r.id}>
+                    <td className="ops-small">{i + 1}</td>
+                    <td>
+                      <b>{r.member.name}</b> {r.member.is_leader && <span className="ops-badge ops-badge--lead">Lead</span>}
+                      <div className="ops-small">{r.member.email}</div>
+                      <div className="ops-small">{r.member.phone}</div>
+                    </td>
+                    <td>
+                      <span className="ops-mono">{r.team.code}</span>
+                      <div className="ops-small">{r.team.name}</div>
+                    </td>
+                    <td>
+                      <span className="ops-mono" style={{ userSelect: "all" }}>{r.transaction_id}</span>
+                      {r.recorded_by_admin && <div className="ops-small">Recorded by organiser</div>}
+                    </td>
+                    <td>₹{r.amount_inr}</td>
+                    <td className="ops-small">
+                      {r.reviewed_at ? formatDate(r.reviewed_at) : "—"}
+                      {r.reviewed_by && <div>by {r.reviewed_by}</div>}
+                    </td>
+                    {can(null) && (
+                      <td>
+                        <button className="ops-btn ops-btn--sm" disabled={busyId === r.id} onClick={() => act(r, "reopen")}>
+                          Undo
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {verified.length === 0 && <div className="ops-empty">{q.trim() ? "No verified payments match your search." : "No verified payments yet."}</div>}
+          </div>
+        </section>
       )}
 
       {rejecting && (
