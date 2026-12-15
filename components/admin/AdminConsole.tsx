@@ -149,21 +149,12 @@ export default function AdminConsole() {
 }
 
 function StaffLogin({ onDone }: { onDone: () => void }) {
-  const [mode, setMode] = useState<"email" | "code" | "password">("email");
+  const [mode, setMode] = useState<"admin" | "coordinator">("admin");
   const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
-  const [cooldown, setCooldown] = useState(0);
-
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
-    return () => clearTimeout(t);
-  }, [cooldown]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -177,21 +168,11 @@ function StaffLogin({ onDone }: { onDone: () => void }) {
     }
   };
 
-  const sendCode = (e?: FormEvent) => {
-    e?.preventDefault();
-    return run(async () => {
-      const r = await api<{ message: string }>("admin/login/request-code", { body: { email } });
-      setInfo(r.message);
-      setCode("");
-      setCooldown(60);
-      setMode("code");
-    });
-  };
-
-  const verifyCode = (e: FormEvent) => {
+  const adminLogin = (e: FormEvent) => {
     e.preventDefault();
     return run(async () => {
-      await api("admin/login/verify-code", { body: { email, code } });
+      await api("admin/login/email", { body: { email, password } });
+      setPassword("");
       onDone();
     });
   };
@@ -207,6 +188,7 @@ function StaffLogin({ onDone }: { onDone: () => void }) {
 
   const switchMode = (m: typeof mode) => {
     setError("");
+    setPassword("");
     setMode(m);
   };
 
@@ -217,58 +199,30 @@ function StaffLogin({ onDone }: { onDone: () => void }) {
       </header>
       <main className="ops-portal ops-portal--center">
         <div className="ops-card ops-card--accent">
-          <p className="ops-eyebrow">{mode === "password" ? "Coordinators" : "Admins only"}</p>
+          <p className="ops-eyebrow">{mode === "coordinator" ? "Coordinators" : "Admins only"}</p>
           <h1 className="ops-h1" style={{ fontSize: "2.4rem" }}>
-            {mode === "code" ? "Enter your code" : mode === "password" ? "Coordinator login" : "Console login"}
+            {mode === "coordinator" ? "Coordinator login" : "Console login"}
           </h1>
 
-          {mode === "email" && (
-            <form className="ops-form" onSubmit={sendCode} style={{ marginTop: 14 }}>
-              <p className="ops-muted">Enter your admin email and we&apos;ll send you a one-time 6-digit code. Only the registered admin addresses can log in. There is no password.</p>
+          {mode === "admin" && (
+            <form className="ops-form" onSubmit={adminLogin} style={{ marginTop: 14 }}>
+              <p className="ops-muted">Log in with your admin email and the admin password. Only the registered admin addresses can log in.</p>
               <label className="ops-field">
                 <span>Admin email</span>
-                <input className="ops-input" type="email" inputMode="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+                <input className="ops-input" type="email" inputMode="email" autoComplete="username" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
               </label>
-              {error && <div className="ops-alert ops-alert--error">{error}</div>}
-              <button className="ops-btn ops-btn--primary ops-btn--block" disabled={busy || !email}>
-                {busy ? "Sending…" : "Send login code"}
-              </button>
-            </form>
-          )}
-
-          {mode === "code" && (
-            <form className="ops-form" onSubmit={verifyCode} style={{ marginTop: 14 }}>
-              {info && <div className="ops-alert">{info}</div>}
               <label className="ops-field">
-                <span>6-digit code sent to {email}</span>
-                <input
-                  className="ops-input ops-input--code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  pattern="\d{6}"
-                  maxLength={6}
-                  required
-                  autoFocus
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                />
+                <span>Admin password</span>
+                <input className="ops-input" type="password" autoComplete="current-password" required maxLength={256} value={password} onChange={(e) => setPassword(e.target.value)} />
               </label>
               {error && <div className="ops-alert ops-alert--error">{error}</div>}
-              <button className="ops-btn ops-btn--primary ops-btn--block" disabled={busy || code.length !== 6}>
+              <button className="ops-btn ops-btn--primary ops-btn--block" disabled={busy || !email || !password}>
                 {busy ? "Checking…" : "Log in"}
               </button>
-              <div className="ops-actions" style={{ justifyContent: "space-between" }}>
-                <button type="button" className="ops-link" onClick={() => switchMode("email")}>
-                  ← Different email
-                </button>
-                <button type="button" className="ops-link" onClick={() => sendCode()} disabled={cooldown > 0 || busy}>
-                  {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
-                </button>
-              </div>
             </form>
           )}
 
-          {mode === "password" && (
+          {mode === "coordinator" && (
             <form className="ops-form" onSubmit={passwordLogin} style={{ marginTop: 14 }}>
               <label className="ops-field">
                 <span>Username</span>
@@ -282,21 +236,21 @@ function StaffLogin({ onDone }: { onDone: () => void }) {
               <button className="ops-btn ops-btn--primary ops-btn--block" disabled={busy}>
                 {busy ? "Checking…" : "Log in"}
               </button>
-              <p className="ops-small">For coordinator accounts created by an admin. Admins can&apos;t log in here: use the email code. Several failed attempts lock the account for 15 minutes.</p>
+              <p className="ops-small">For coordinator accounts created by an admin. Admins can&apos;t log in here: use the admin login. Several failed attempts lock the account for 15 minutes.</p>
             </form>
           )}
 
           <p className="ops-small" style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
-            {mode === "password" ? (
+            {mode === "coordinator" ? (
               <>
-                <button type="button" className="ops-link" onClick={() => switchMode("email")}>
-                  ← Admin login (email code)
+                <button type="button" className="ops-link" onClick={() => switchMode("admin")}>
+                  ← Admin login
                 </button>
               </>
             ) : (
               <>
                 Not an admin? Coordinators{" "}
-                <button type="button" className="ops-link" onClick={() => switchMode("password")}>
+                <button type="button" className="ops-link" onClick={() => switchMode("coordinator")}>
                   log in here
                 </button>
               </>

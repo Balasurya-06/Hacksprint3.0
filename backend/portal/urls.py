@@ -21,8 +21,7 @@ urlpatterns = [
     path("me/team/members/<int:member_id>", p.change_member),
     # Organisers
     path("admin/login", a.staff_login),
-    path("admin/login/request-code", a.staff_request_code),
-    path("admin/login/verify-code", a.staff_verify_code),
+    path("admin/login/email", a.admin_email_login),
     path("admin/logout", a.staff_logout),
     path("admin/me", a.staff_me),
     path("admin/stats", a.stats),

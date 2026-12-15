@@ -27,7 +27,7 @@ that doesn't carry `PROXY_SHARED_SECRET`, so the backend can't be called around 
 the admin publishes the results. They use their registered email plus the one password set in
 `PARTICIPANT_COMMON_PASSWORD`; invitation emails include it. Waitlist teams can't log in until you move them to shortlisted.
 
-**Admin login:** the addresses in `ADMIN_LOGIN_EMAILS` (comma-separated) log in at `/admin` with an emailed 6-digit code and get full access. An admin account is created for each address on first login. Admins can't log in with a password. Coordinators (created by an admin in the console) use a username and password.
+**Admin login:** the addresses in `ADMIN_LOGIN_EMAILS` (comma-separated) log in at `/admin` with the shared admin password (`ADMIN_COMMON_PASSWORD`) and get full access. An admin account is created for each address on first login. Coordinators (created by an admin in the console) use a username and password.
 
 **Roles:** the **admin** can do everything. **Coordinators** are created by the
 admin in the console (Coordinators → Add) with ticked permissions: overview, payments, receipts,
@@ -69,21 +69,22 @@ Tests: `.venv/Scripts/python manage.py test portal`
    - Set `DJANGO_ALLOWED_HOSTS` to include the hostname used by `BACKEND_URL` (for example, `api.hacksprint.tech`).
    - Environment: every production variable in `.env.example`. The server **refuses to
      start** if the secret key, allowed hosts, database, proxy secret, participant password
-     (`PARTICIPANT_COMMON_PASSWORD`, 8+ characters) or email settings are missing.
+     (`PARTICIPANT_COMMON_PASSWORD`, 8+ characters), admin password (`ADMIN_COMMON_PASSWORD`, 12+) or email settings are missing.
 3. **Vercel** (the website), under Project → Settings → Environment Variables:
    - `BACKEND_URL=https://<your-backend-host>` (https!)
    - `PROXY_SHARED_SECRET=<exactly the same value as the backend>`
    - Redeploy.
 4. **Create logins** on the backend host's shell:
    ```bash
-   # Admins: set ADMIN_LOGIN_EMAILS and log in at /admin with the emailed code (no password, nothing to create).
+   # Admins: set ADMIN_LOGIN_EMAILS and ADMIN_COMMON_PASSWORD, then log in at /admin (nothing to create).
    python manage.py create_staff gate1 --role coordinator --perms checkin          # optional: or add coordinators in the console
    ```
 5. Health check: `https://<backend>/api/health` → `{"ok": true}`.
 
 ### Email
 
-Admin login codes, invitations and pass notices are emailed, so email must work. With a Gmail account, turn on
+Invitations and pass notices are emailed, so email must work. With Gmail SMTP, `DEFAULT_FROM_EMAIL`
+must use that same Gmail address; a `@hacksprint.tech` sender is blocked until the domain has SPF and DKIM. With a Gmail account, turn on
 2-step verification and create an **App Password** (never use the real password).
 **Gmail sends at most ~500 emails a day.** 80 teams ≈ 400 people × (invite + pass
 notice) is more than that. Either send invitations over two days, or use a
@@ -106,7 +107,7 @@ the same `EMAIL_*` variables.
 ## Security summary
 
 - Participants: registered email + one common password, so anyone who knows the password and a participant's email can open that participant's portal (details, medical note, pass). Attempts are rate-limited per email and per IP. Changing the password does not end sessions that are already open (they last up to 3 days).
-- Admins: emailed 6-digit codes are stored only as hashes, expire in 10 minutes and burn after 5 wrong tries.
+- Admins: registered admin email + one shared password. 6 failures lock that email on that network for 15 minutes. Changing the password does not end open sessions (up to 10 hours).
 - Organisers: Django password hashing, minimum 12-character passwords, 15-minute lockout after 6 failures, 10-hour sessions.
 - Session cookie is HttpOnly + Secure + SameSite. CSRF is checked on every change. HSTS, no-sniff and frame-deny headers are set, and `/api` answers are never cached.
 - Backend reachable only through the website (shared secret, constant-time compare). The Django admin is off unless `ENABLE_DJANGO_ADMIN=true`.

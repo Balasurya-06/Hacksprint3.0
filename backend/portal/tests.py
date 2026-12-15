@@ -12,11 +12,12 @@ from django.utils import timezone
 from .models import CollegeReceipt, EntryPass, Member, PaymentSubmission, SiteConfig, Team
 
 PASSWORD = "common-test-pass"
+ADMIN_PASSWORD = "Adm#in!te$t@4X"
 SECRET = "test-proxy-secret-0123456789-abcdefghijklmnop"
 H = {"HTTP_X_HS_PROXY_SECRET": SECRET}
 
 
-@override_settings(PROXY_SHARED_SECRET=SECRET, HS_PARTICIPANT_PASSWORD=PASSWORD, HS_RESULTS_REVEAL_AT=datetime(2026, 1, 1, tzinfo=dt_timezone.utc))
+@override_settings(PROXY_SHARED_SECRET=SECRET, HS_PARTICIPANT_PASSWORD=PASSWORD, HS_ADMIN_PASSWORD=ADMIN_PASSWORD, HS_RESULTS_REVEAL_AT=datetime(2026, 1, 1, tzinfo=dt_timezone.utc))
 class Base(TestCase):
     def setUp(self):
         cache.clear()
@@ -46,7 +47,7 @@ class Base(TestCase):
 
     def login_staff(self, username="organiser", password="a-very-long-password-123"):
         client = self.c()
-        if username == "organiser":  # admins log in by emailed code (tested in AdminEmailCodeTests)
+        if username == "organiser":  # admins log in by email + admin password (tested in AdminLoginTests)
             client.force_login(self.admin)
             return client
         r = self.post(client, "/api/admin/login", {"username": username, "password": password})
@@ -389,29 +390,34 @@ class CoordinatorAndRulesTests(Base):
 
 
 @override_settings(HS_ADMIN_EMAILS=["boss@example.com", "chief@example.com"])
-class AdminEmailCodeTests(Base):
-    def _code(self):
-        return re.search(r"\b(\d{6})\b", mail.outbox[-1].subject).group(1)
+class AdminLoginTests(Base):
+    URL = "/api/admin/login/email"
 
-    def test_admin_email_gets_code_and_logs_in_as_admin(self):
+    def test_admin_email_and_password_logs_in_as_admin(self):
         client = self.c()
-        mail.outbox.clear()
-        r = self.post(client, "/api/admin/login/request-code", {"email": "Boss@Example.com"})
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(mail.outbox[-1].to, ["boss@example.com"])
-        r = self.post(client, "/api/admin/login/verify-code", {"email": "boss@example.com", "code": self._code()})
+        r = self.post(client, self.URL, {"email": "Boss@Example.com", "password": ADMIN_PASSWORD})
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r.json()["user"]["role"], "admin")
         self.assertEqual(client.get("/api/admin/me").status_code, 200)
 
-    def test_other_email_gets_nothing(self):
+    def test_wrong_email_or_password_refused_with_same_answer(self):
         client = self.c()
-        mail.outbox.clear()
-        r = self.post(client, "/api/admin/login/request-code", {"email": "arun@example.com"})
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(len(mail.outbox), 0)
-        r = self.post(client, "/api/admin/login/verify-code", {"email": "arun@example.com", "code": "123456"})
-        self.assertEqual(r.status_code, 400)
+        other = self.post(client, self.URL, {"email": "arun@example.com", "password": ADMIN_PASSWORD})
+        wrong = self.post(client, self.URL, {"email": "boss@example.com", "password": PASSWORD})
+        self.assertEqual((other.status_code, wrong.status_code), (400, 400))
+        self.assertEqual(other.json(), wrong.json())
+        self.assertEqual(client.get("/api/admin/me").status_code, 401)
+
+    def test_repeated_failures_lock(self):
+        client = self.c()
+        for _ in range(6):
+            self.assertEqual(self.post(client, self.URL, {"email": "boss@example.com", "password": "nope"}).status_code, 400)
+        self.assertEqual(self.post(client, self.URL, {"email": "boss@example.com", "password": ADMIN_PASSWORD}).status_code, 429)
+
+    def test_unset_password_never_logs_in(self):
+        with self.settings(HS_ADMIN_PASSWORD=""):
+            for pw in ("", " ", ADMIN_PASSWORD):
+                self.assertEqual(self.post(self.c(), self.URL, {"email": "boss@example.com", "password": pw}).status_code, 400)
 
     def test_participant_login_cannot_open_console(self):
         Member.objects.create(team=self.team, name="Boss", email="boss@example.com", phone="9876511111")

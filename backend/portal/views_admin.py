@@ -37,11 +37,9 @@ from .security import (
     staff_role,
 )
 from .services import (
-    check_login_code,
+    check_admin_password,
     config_public,
-    issue_staff_login_code,
     iso,
-    staff_code_key,
     team_verdict,
     receipt_match,
     reject_submission,
@@ -74,9 +72,9 @@ def staff_login(request):
         raise ApiError("Wrong username or password.", 401)
     cache.delete(fail_key)
     if user.is_superuser:
-        # Admins never log in with a password: only with a code emailed to an ADMIN_LOGIN_EMAILS address.
+        # Admins use the admin form: an ADMIN_LOGIN_EMAILS address plus the admin password.
         AuditLog.objects.create(actor="anonymous", action="admin_password_login_refused", target=username[:200], ip=ip[:45])
-        raise ApiError("Admins log in with a code sent to their email, not a password.", 403)
+        raise ApiError("Admins log in on the admin form with their email.", 403)
     request.session.flush()
     login(request, user)
     request.session.set_expiry(settings.HS_STAFF_SESSION_SECONDS)
@@ -90,10 +88,7 @@ def staff_logout(request):
     return JsonResponse({"ok": True})
 
 
-# ── Admin login with an emailed one-time code ──────────────────────────
-ADMIN_CODE_SENT = "If this email is an admin address, a 6-digit code is on its way. Check your inbox and spam folder."
-
-
+# ── Admin login (registered admin email + shared admin password) ───────
 def _is_admin_email(email: str) -> bool:
     return email in settings.HS_ADMIN_EMAILS
 
@@ -115,35 +110,28 @@ def _admin_user_for(email: str):
 
 
 @api_view(["POST"])
-def staff_request_code(request):
-    email = clean_email(read_json(request).get("email"))
-    enforce_limit(f"admin-otp-ip:{client_ip(request)}", 10, 3600)
-    key = hashlib.sha256(email.encode()).hexdigest()[:24]
-    enforce_limit(f"admin-otp-email:{key}", 3, 600, "A code was sent recently. Wait 10 minutes before asking again, and check your spam folder.")
-    if _is_admin_email(email):
-        issue_staff_login_code(email)
-        AuditLog.objects.create(actor="anonymous", action="admin_code_sent", target=email[:200], ip=client_ip(request)[:45])
-    else:
-        AuditLog.objects.create(actor="anonymous", action="admin_code_refused", target=email[:200], ip=client_ip(request)[:45])
-    return JsonResponse({"ok": True, "message": ADMIN_CODE_SENT})
-
-
-@api_view(["POST"])
-def staff_verify_code(request):
+def admin_email_login(request):
     data = read_json(request)
     email = clean_email(data.get("email"))
-    code = clean_text(data.get("code"), "Code", max_len=6, min_len=6)
-    if not code.isdigit():
-        raise ApiError("The code is 6 digits.")
-    enforce_limit(f"admin-verify-ip:{client_ip(request)}", 20, 3600)
-    if not _is_admin_email(email) or not check_login_code(staff_code_key(email), code):
-        AuditLog.objects.create(actor="anonymous", action="staff_login_failed", target=email[:200], ip=client_ip(request)[:45])
-        raise ApiError("That code is wrong or has expired. Ask for a new one.", 400)
+    password = data.get("password")
+    if not isinstance(password, str) or not password.strip() or len(password) > 256:
+        raise ApiError("Password is required.")
+    ip = client_ip(request)
+    enforce_limit(f"admin-login-ip:{ip}", 20, 900)
+    # Locked per email *and* network, so a stranger can't lock the admins out from elsewhere.
+    fail_key = "admin-fail:" + hashlib.sha256(f"{email}|{ip}".encode()).hexdigest()[:24]
+    if (cache.get(fail_key) or 0) >= 6:
+        raise ApiError("Too many failed attempts. Wait 15 minutes.", 429)
+    if not check_admin_password(password.strip()) or not _is_admin_email(email):
+        cache.set(fail_key, (cache.get(fail_key) or 0) + 1, 900)
+        AuditLog.objects.create(actor="anonymous", action="staff_login_failed", target=email[:200], ip=ip[:45])
+        raise ApiError("Wrong email or password.", 400)
+    cache.delete(fail_key)
     user = _admin_user_for(email)
     request.session.flush()
     login(request, user, backend="django.contrib.auth.backends.ModelBackend")
     request.session.set_expiry(settings.HS_STAFF_SESSION_SECONDS)
-    audit(request, "staff_login", email, method="email_code")
+    audit(request, "staff_login", email, method="admin_password")
     return JsonResponse({"ok": True, "user": _staff_user(user)})
 
 

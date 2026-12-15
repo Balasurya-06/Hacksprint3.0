@@ -197,6 +197,8 @@ class EntryPass(models.Model):
 
 
 class LoginCode(models.Model):
+    """No longer used (logins use shared passwords); the table is kept so old data isn't dropped."""
+
     email = models.EmailField(max_length=254, db_index=True)
     code_hash = models.CharField(max_length=64)
     expires_at = models.DateTimeField()

@@ -191,7 +191,7 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 3 * 1024 * 1024
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 200
 APPEND_SLASH = False
 
-# ── Email (admin login codes, invites, pass-ready notices) ─────────────────────
+# ── Email (invites, pass-ready notices) ─────────────────────
 EMAIL_HOST = env("EMAIL_HOST")
 if EMAIL_HOST:
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
@@ -204,7 +204,7 @@ if EMAIL_HOST:
 elif DEBUG:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 else:
-    raise ImproperlyConfigured("EMAIL_HOST must be set in production (admins log in with emailed codes).")
+    raise ImproperlyConfigured("EMAIL_HOST must be set in production (invitations and pass notices are emailed).")
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "HackSprint 3.0 <no-reply@hacksprint.tech>")
 
 # The built-in Django admin is OFF by default; the organiser dashboard on the
@@ -215,15 +215,18 @@ DJANGO_ADMIN_PATH = (env("DJANGO_ADMIN_PATH", "hs-backoffice") or "hs-backoffice
 # ── App behaviour ──────────────────────────────────────────────────────
 HS_DEFAULT_FEE_INR = env_int("HS_FEE_INR", 300)
 HS_MAX_TEAM_SIZE = 5
-HS_OTP_TTL_SECONDS = 10 * 60
-HS_OTP_MAX_ATTEMPTS = 5
 HS_PARTICIPANT_SESSION_SECONDS = int(timedelta(days=3).total_seconds())
 HS_STAFF_SESSION_SECONDS = int(timedelta(hours=10).total_seconds())
 # One password shared by all participants; each logs in with their own registered email plus this.
 HS_PARTICIPANT_PASSWORD = " ".join((env("PARTICIPANT_COMMON_PASSWORD", "hacksprint-dev" if DEBUG else "") or "").split())
 if not DEBUG and len(HS_PARTICIPANT_PASSWORD) < 8:
     raise ImproperlyConfigured("PARTICIPANT_COMMON_PASSWORD (8+ characters) must be set in production.")
-# Admins log in with a one-time code sent to one of these addresses (comma-separated). Each gets full access.
+# Admins log in with one of these addresses (comma-separated) plus the shared admin password. Each gets full access.
+HS_ADMIN_PASSWORD = (env("ADMIN_COMMON_PASSWORD", "hacksprint-admin-dev" if DEBUG else "") or "").strip()
+if not DEBUG and len(HS_ADMIN_PASSWORD) < 12:
+    raise ImproperlyConfigured("ADMIN_COMMON_PASSWORD (12+ characters) must be set in production.")
+if not DEBUG and HS_ADMIN_PASSWORD == HS_PARTICIPANT_PASSWORD:
+    raise ImproperlyConfigured("ADMIN_COMMON_PASSWORD must be different from PARTICIPANT_COMMON_PASSWORD.")
 HS_ADMIN_EMAILS = [e.lower() for e in env_list("ADMIN_LOGIN_EMAILS")]
 # Results stay hidden from everyone (home page, /results, participant login) until this moment,
 # even after the admin presses Publish. 5 Jan 2027, 5:00 PM IST.

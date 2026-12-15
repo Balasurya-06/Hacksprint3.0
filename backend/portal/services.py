@@ -1,10 +1,7 @@
 """Business rules in one place, so participant and organiser views can't drift apart."""
 
-import hashlib
 import hmac
 import logging
-import secrets
-from datetime import timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.conf import settings
@@ -12,7 +9,7 @@ from django.core.mail import EmailMessage, get_connection
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from .models import CollegeReceipt, EntryPass, LoginCode, Member, PaymentSubmission, SiteConfig, Team
+from .models import CollegeReceipt, EntryPass, Member, PaymentSubmission, SiteConfig, Team
 from .security import ApiError
 
 log = logging.getLogger(__name__)
@@ -92,59 +89,17 @@ def team_verdict(query: str) -> dict:
     return {"status": team.status, "team": {"code": team.code, "name": team.name, "track": team.track, "members": team.members.count()}}
 
 
-# ── Login (participants: common password, admins: emailed code) ────────────────────────────────────────────────────────
-def _hash_code(email: str, code: str) -> str:
-    return hmac.new(settings.SECRET_KEY.encode(), f"{email}:{code}".encode(), hashlib.sha256).hexdigest()
+# ── Login passwords (shared, set in the environment) ───────────────────
+def _same_password(given: str, expected: str) -> bool:
+    return bool(expected) and hmac.compare_digest(given.encode(), expected.encode())
 
 
 def check_participant_password(password: str) -> bool:
-    expected = settings.HS_PARTICIPANT_PASSWORD
-    return bool(expected) and hmac.compare_digest(password.encode(), expected.encode())
+    return _same_password(password, settings.HS_PARTICIPANT_PASSWORD)
 
 
-def staff_code_key(email: str) -> str:
-    """Prefixed key under which an admin's codes are stored."""
-    return f"staff:{email}"
-
-
-def issue_staff_login_code(email: str) -> None:
-    key = staff_code_key(email)
-    code = f"{secrets.randbelow(1_000_000):06d}"
-    with transaction.atomic():
-        LoginCode.objects.filter(email=key, used=False).update(used=True)
-        LoginCode.objects.create(
-            email=key,
-            code_hash=_hash_code(key, code),
-            expires_at=timezone.now() + timedelta(seconds=settings.HS_OTP_TTL_SECONDS),
-        )
-    minutes = settings.HS_OTP_TTL_SECONDS // 60
-    send_mail_safe(
-        email,
-        f"{code} is your HackSprint 3.0 admin console code",
-        f"Your HackSprint 3.0 organiser console login code is: {code}\n\n"
-        f"It works once and expires in {minutes} minutes. Never share it with anyone.\n\n"
-        f"If you didn't try to log in, someone may be trying your account. Tell the other admin.\n\n— HackSprint 3.0",
-        raise_on_error=True,
-    )
-
-
-def check_login_code(email: str, code: str) -> bool:
-    now = timezone.now()
-    with transaction.atomic():
-        row = (
-            LoginCode.objects.select_for_update()
-            .filter(email=email, used=False, expires_at__gt=now)
-            .order_by("-created_at")
-            .first()
-        )
-        if row is None:
-            return False
-        row.attempts += 1
-        ok = hmac.compare_digest(row.code_hash, _hash_code(email, code))
-        if ok or row.attempts >= settings.HS_OTP_MAX_ATTEMPTS:
-            row.used = True
-        row.save(update_fields=["attempts", "used"])
-        return ok
+def check_admin_password(password: str) -> bool:
+    return _same_password(password, settings.HS_ADMIN_PASSWORD)
 
 
 # ── Payments ───────────────────────────────────────────────────────────
@@ -276,14 +231,12 @@ def receipt_match(sub: PaymentSubmission, receipt: CollegeReceipt | None, fee: i
 
 
 # ── Email ──────────────────────────────────────────────────────────────
-def send_mail_safe(to: str, subject: str, body: str, *, raise_on_error=False) -> bool:
+def send_mail_safe(to: str, subject: str, body: str) -> bool:
     try:
         EmailMessage(subject, body, settings.DEFAULT_FROM_EMAIL, [to]).send(fail_silently=False)
         return True
     except Exception:  # SMTP down, bad address, etc.
         log.exception("Email to %s failed", to)
-        if raise_on_error:
-            raise ApiError("We couldn't send the email right now. Please try again in a minute.", 503)
         return False
 
 
