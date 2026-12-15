@@ -32,16 +32,16 @@ export default function MedicalTab() {
       </div>
       {!rows ? <div className="ops-spinner" /> : (
         <div className="ops-table-wrap">
-          <table className="ops-table">
+          <table className="ops-table ops-table--cards">
             <thead><tr><th>Participant</th><th>Team</th><th>Note</th><th>Contact</th><th>Updated</th></tr></thead>
             <tbody>
               {shown.map((r) => (
                 <tr key={r.member_id}>
-                  <td><b>{r.name}</b></td>
-                  <td><span className="ops-mono">{r.team_code}</span><div className="ops-small">{r.team_name}</div></td>
-                  <td style={{ whiteSpace: "pre-line", maxWidth: 420 }}>{r.note}</td>
-                  <td className="ops-small"><a className="ops-link" href={`tel:${r.phone}`}>{r.phone}</a><br />{r.email}</td>
-                  <td className="ops-small">{formatDate(r.updated_at)}</td>
+                  <td data-label="Participant"><b>{r.name}</b></td>
+                  <td data-label="Team"><span className="ops-mono">{r.team_code}</span><div className="ops-small">{r.team_name}</div></td>
+                  <td data-label="Note" style={{ whiteSpace: "pre-line", maxWidth: 420 }}>{r.note}</td>
+                  <td data-label="Contact" className="ops-small"><a className="ops-link" href={`tel:${r.phone}`}>{r.phone}</a><br />{r.email}</td>
+                  <td data-label="Updated" className="ops-small">{formatDate(r.updated_at)}</td>
                 </tr>
               ))}
             </tbody>

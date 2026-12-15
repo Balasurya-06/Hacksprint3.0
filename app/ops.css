@@ -288,19 +288,65 @@ body:has(.ops-app) .site-main { min-height: 100vh; }
 .ops-perm-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .ops-perm-tags span { padding: 2px 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.07); color: var(--text-2); font-family: var(--font-mono); font-size: 0.6rem; font-weight: 700; letter-spacing: 0.04em; }
 
+.ops-menu-btn { display: none; }
+
+/* Tablets and phones: the sidebar becomes a top bar with a menu button. */
 @media (max-width: 960px) {
-  .ops-app--admin { grid-template-columns: 1fr; }
-  .ops-side { position: sticky; z-index: 30; flex-direction: row; align-items: center; height: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line-strong); overflow-x: auto; scrollbar-width: none; }
-  .ops-side .ops-brand, .ops-side-nav { flex-shrink: 0; }
-  .ops-side .ops-brand b { white-space: nowrap; font-size: 1.05rem; }
-  .ops-side-nav { display: flex; gap: 4px; }
-  .ops-side-label, .ops-side-user, .ops-side .ops-brand small { display: none; }
-  .ops-side-item { flex: 0 0 auto; padding: 8px 12px; font-size: 0.78rem; white-space: nowrap; }
-  .ops-side-item.is-active { box-shadow: none; }
+  body:has(.ops-app) .sprinty { display: none !important; }
+  .ops-app--admin { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .ops-side { z-index: 30; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 0; height: auto; max-height: 100vh; max-height: 100dvh; padding: 8px 14px; border-right: 0; border-bottom: 1px solid var(--line-strong); background: #080808; }
+  .ops-side .ops-brand b { white-space: nowrap; font-size: 1.1rem; }
+  .ops-menu-btn { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: rgba(255, 255, 255, 0.05); color: var(--bone); font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; }
+  .ops-menu-btn i { position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border: 2px solid #080808; border-radius: 50%; background: var(--red-hot); }
+  .ops-side-nav, .ops-side-user { display: none; }
+  .ops-side.is-open .ops-side-nav { display: grid; flex: 0 0 100%; margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--line); }
+  .ops-side.is-open .ops-side-user { display: block; flex: 0 0 100%; margin: 14px 0 8px; }
+  .ops-side-user b, .ops-side-user span { overflow-wrap: anywhere; }
+  .ops-side-item { min-height: 46px; font-size: 0.95rem; }
   .ops-topbar { position: static; }
-  .ops-hero, .ops-dash { grid-template-columns: 1fr; }
+  .ops-hero, .ops-dash { grid-template-columns: minmax(0, 1fr); }
+  .ops-btn--sm { min-height: 40px; }
+  /* 16px stops iPhones from zooming in when a field is tapped. */
+  .ops-input, .ops-select, .ops-textarea { font-size: 16px; }
+  .ops-input--code { font-size: 1.5rem; }
+}
+
+/* Tablets and phones: every table row becomes a card, with the column name beside each value. */
+@media (max-width: 960px) {
+  .ops-table-wrap:has(> .ops-table--cards) { overflow-x: visible; border: 0; border-radius: 0; }
+  .ops-table--cards, .ops-table--cards tbody { display: block; }
+  .ops-table--cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ops-table--cards tr { display: block; padding: 6px 14px; border: 1px solid var(--line-strong); border-radius: 14px; background: rgba(255, 255, 255, 0.025); }
+  .ops-table--cards tr + tr { margin-top: 12px; }
+  .ops-table--cards td { position: relative; display: block; min-height: 50px; max-width: none !important; padding: 9px 0 9px 104px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  .ops-table--cards td:first-child { border-top: 0; }
+  .ops-table--cards td::before { content: attr(data-label); position: absolute; top: 12px; left: 0; width: 94px; color: var(--text-3); line-height: 1.35; font-family: var(--font-mono); font-size: 0.62rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+  .ops-table--cards td[data-label="#"], .ops-table--cards td:empty { display: none; }
+  .ops-table--cards td[data-label="#"] + td { border-top: 0; }
+  .ops-table--cards .num { text-align: left; }
+  .ops-table--cards tr:hover td { background: none; }
+  .ops-table--cards td[data-label="Actions"] { padding-left: 0; }
+  .ops-table--cards td[data-label="Actions"]::before { display: none; }
+  .ops-table--cards td .ops-actions { gap: 8px; }
+  .ops-table--cards td .ops-actions .ops-btn { flex: 1 1 auto; padding: 0 10px; }
+}
+
+/* Phones */
+@media (max-width: 760px) {
+  .ops-team { padding: 14px; }
+  .ops-toolbar .ops-input, .ops-toolbar .ops-select { flex: 1 1 100%; min-width: 0; min-height: 46px; }
+  .ops-toolbar .ops-btn { flex: 1 1 auto; }
+  .ops-hero-card, .ops-member, .ops-card { overflow-wrap: anywhere; }
+  .ops-grid--2 { grid-template-columns: minmax(0, 1fr); }
+  .ops-grid--2 > .ops-card + .ops-card { margin-top: 0; }
+  .ops-check input { flex-shrink: 0; }
+  .ops-content .hs-eyebrow { flex-wrap: wrap; white-space: normal; }
+  .ops-modal { padding: 10px; }
+  .ops-modal-card { padding: 18px 16px; max-height: 92dvh; }
 }
 @media (max-width: 520px) {
-  .ops-kpis { grid-template-columns: 1fr 1fr; }
-  .ops-stat b { font-size: 1.6rem; }
+  .ops-kpis, .ops-grid--stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ops-stat { padding: 14px 12px; }
+  .ops-stat b { font-size: 1.6rem; overflow-wrap: anywhere; }
+  .ops-topbar { padding-top: 12px; padding-bottom: 12px; }
 }

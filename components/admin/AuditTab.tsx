@@ -34,17 +34,17 @@ export default function AuditTab() {
       <p className="ops-small" style={{ marginBottom: 12 }}>Every login, payment decision, edit and check-in is recorded here (latest 400). Entries can&apos;t be edited or deleted from the console.</p>
       {!rows ? <div className="ops-spinner" /> : (
         <div className="ops-table-wrap">
-          <table className="ops-table">
+          <table className="ops-table ops-table--cards">
             <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Details</th><th>IP</th></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
-                  <td className="ops-small" style={{ whiteSpace: "nowrap" }}>{formatDate(r.at)}</td>
-                  <td className="ops-small">{r.actor}</td>
-                  <td className="ops-mono" style={{ fontSize: "0.78rem" }}>{r.action}</td>
-                  <td className="ops-small">{r.target}</td>
-                  <td className="ops-small ops-mono" style={{ maxWidth: 340, wordBreak: "break-word" }}>{Object.keys(r.detail || {}).length ? JSON.stringify(r.detail) : ""}</td>
-                  <td className="ops-small">{r.ip}</td>
+                  <td data-label="When" className="ops-small" style={{ whiteSpace: "nowrap" }}>{formatDate(r.at)}</td>
+                  <td data-label="Who" className="ops-small">{r.actor}</td>
+                  <td data-label="Action" className="ops-mono" style={{ fontSize: "0.78rem" }}>{r.action}</td>
+                  <td data-label="Target" className="ops-small">{r.target}</td>
+                  <td data-label="Details" className="ops-small ops-mono" style={{ maxWidth: 340, wordBreak: "break-word" }}>{Object.keys(r.detail || {}).length ? JSON.stringify(r.detail) : ""}</td>
+                  <td data-label="IP" className="ops-small">{r.ip}</td>
                 </tr>
               ))}
             </tbody>

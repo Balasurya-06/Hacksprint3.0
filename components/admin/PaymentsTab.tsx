@@ -155,7 +155,7 @@ export default function PaymentsTab({ can }: { can: Can }) {
         <div className="ops-spinner" />
       ) : (
         <div className="ops-table-wrap">
-          <table className="ops-table">
+          <table className="ops-table ops-table--cards">
             <thead>
               <tr>
                 <th>Participant</th>
@@ -170,28 +170,28 @@ export default function PaymentsTab({ can }: { can: Can }) {
             <tbody>
               {shown.map((r) => (
                 <tr key={r.id}>
-                  <td>
+                  <td data-label="Participant">
                     <b>{r.member.name}</b> {r.member.is_leader && <span className="ops-badge ops-badge--lead">Lead</span>}
                     <div className="ops-small">{r.member.email}</div>
                     <div className="ops-small">{r.member.phone}</div>
                   </td>
-                  <td>
+                  <td data-label="Team">
                     <span className="ops-mono">{r.team.code}</span>
                     <div className="ops-small">{r.team.name}</div>
                   </td>
-                  <td>
+                  <td data-label="Transaction ID">
                     <span className="ops-mono" style={{ userSelect: "all" }}>{r.transaction_id}</span>
                     {r.paid_on && <div className="ops-small">Paid on {formatDate(r.paid_on, false)}</div>}
                     {r.recorded_by_admin && <div className="ops-small">Recorded by organiser</div>}
                   </td>
-                  <td className="ops-small">{formatDate(r.created_at)}</td>
-                  <td><MatchCell row={r} fee={fee} /></td>
-                  <td>
+                  <td data-label="Submitted" className="ops-small">{formatDate(r.created_at)}</td>
+                  <td data-label="College list check"><MatchCell row={r} fee={fee} /></td>
+                  <td data-label="Status">
                     <span className={`ops-badge ops-badge--${r.status}`}>{r.status}</span>
                     {r.reviewed_by && <div className="ops-small">by {r.reviewed_by}</div>}
                     {r.reject_reason && <div className="ops-small">“{r.reject_reason}”</div>}
                   </td>
-                  <td>
+                  <td data-label="Actions">
                     <div className="ops-actions">
                       {r.status === "pending" ? (
                         <>
@@ -226,7 +226,7 @@ export default function PaymentsTab({ can }: { can: Can }) {
             Total ₹{verifiedTotal.toLocaleString("en-IN")}{q.trim() ? " for this search" : ""} · latest first
           </p>
           <div className="ops-table-wrap">
-            <table className="ops-table">
+            <table className="ops-table ops-table--cards">
               <thead>
                 <tr>
                   <th>#</th>
@@ -241,27 +241,27 @@ export default function PaymentsTab({ can }: { can: Can }) {
               <tbody>
                 {verified.map((r, i) => (
                   <tr key={r.id}>
-                    <td className="ops-small">{i + 1}</td>
-                    <td>
+                    <td data-label="#" className="ops-small">{i + 1}</td>
+                    <td data-label="Participant">
                       <b>{r.member.name}</b> {r.member.is_leader && <span className="ops-badge ops-badge--lead">Lead</span>}
                       <div className="ops-small">{r.member.email}</div>
                       <div className="ops-small">{r.member.phone}</div>
                     </td>
-                    <td>
+                    <td data-label="Team">
                       <span className="ops-mono">{r.team.code}</span>
                       <div className="ops-small">{r.team.name}</div>
                     </td>
-                    <td>
+                    <td data-label="Transaction ID">
                       <span className="ops-mono" style={{ userSelect: "all" }}>{r.transaction_id}</span>
                       {r.recorded_by_admin && <div className="ops-small">Recorded by organiser</div>}
                     </td>
-                    <td>₹{r.amount_inr}</td>
-                    <td className="ops-small">
+                    <td data-label="Amount">₹{r.amount_inr}</td>
+                    <td data-label="Verified" className="ops-small">
                       {r.reviewed_at ? formatDate(r.reviewed_at) : "—"}
                       {r.reviewed_by && <div>by {r.reviewed_by}</div>}
                     </td>
                     {can(null) && (
-                      <td>
+                      <td data-label="Actions">
                         <button className="ops-btn ops-btn--sm" disabled={busyId === r.id} onClick={() => act(r, "reopen")}>
                           Undo
                         </button>

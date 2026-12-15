@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, errorText, initSession } from "@/lib/api";
-import Icon, { Brand } from "@/components/ops/Icon";
+import Icon, { Brand, MenuButton } from "@/components/ops/Icon";
 import type { Can, StaffUser } from "./shared";
 import OverviewTab from "./OverviewTab";
 import PaymentsTab from "./PaymentsTab";
@@ -35,6 +35,7 @@ export default function AdminConsole() {
   const [me, setMe] = useState<StaffUser | null>(null);
   const [checking, setChecking] = useState(true);
   const [tab, setTab] = useState<TabId | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const loadMe = useCallback(async () => {
     try {
@@ -61,10 +62,17 @@ export default function AdminConsole() {
   const visible = useMemo(() => TABS.filter((t) => can(t.perm)), [can]);
   const active = visible.find((t) => t.id === tab) || visible[0];
 
+  const openTab = (id: TabId) => {
+    setTab(id);
+    setMenuOpen(false);
+    window.scrollTo({ top: 0 });
+  };
+
   const logout = async () => {
     await api("admin/logout", { method: "POST" }).catch(() => undefined);
     setMe(null);
     setTab(null);
+    setMenuOpen(false);
   };
 
   if (checking)
@@ -78,9 +86,10 @@ export default function AdminConsole() {
   const groups = [...new Set(visible.map((t) => t.group))];
   return (
     <div className="ops-app ops-app--admin">
-      <aside className="ops-side">
+      <aside className={`ops-side ${menuOpen ? "is-open" : ""}`} onKeyDown={(e) => e.key === "Escape" && setMenuOpen(false)}>
         <Brand sub="Organiser console" />
-        <nav className="ops-side-nav" aria-label="Console sections">
+        <MenuButton open={menuOpen} onToggle={() => setMenuOpen((o) => !o)} />
+        <nav className="ops-side-nav" id="ops-sections" aria-label="Console sections">
           {groups.map((g) => (
             <div key={g} style={{ display: "contents" }}>
               <p className="ops-side-label">{g}</p>
@@ -90,7 +99,7 @@ export default function AdminConsole() {
                   <button
                     key={t.id}
                     className={`ops-side-item ${active?.id === t.id ? "is-active" : ""}`}
-                    onClick={() => setTab(t.id)}
+                    onClick={() => openTab(t.id)}
                     aria-current={active?.id === t.id ? "page" : undefined}
                   >
                     <Icon name={t.icon} /> {t.label}
@@ -125,7 +134,7 @@ export default function AdminConsole() {
         </header>
         <div className="ops-content">
           {!active && <div className="ops-empty">Your account has no permissions yet. Ask the admin.</div>}
-          {active?.id === "overview" && <OverviewTab go={(t) => setTab(t as TabId)} can={can} />}
+          {active?.id === "overview" && <OverviewTab go={(t) => openTab(t as TabId)} can={can} />}
           {active?.id === "preview" && (
             <>
               <div className="ops-alert ops-alert--warn" style={{ marginBottom: 16 }}>

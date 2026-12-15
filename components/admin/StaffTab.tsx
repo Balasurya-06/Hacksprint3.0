@@ -84,21 +84,21 @@ export default function StaffTab() {
 
       {!rows ? <div className="ops-spinner" /> : (
         <div className="ops-table-wrap">
-          <table className="ops-table">
+          <table className="ops-table ops-table--cards">
             <thead><tr><th>Person</th><th>Role</th><th>Permissions</th><th>Last login</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {rows.map((u) => (
                 <tr key={u.id}>
-                  <td><b>{u.display_name || u.username}</b><div className="ops-small">@{u.username}{u.created_by ? ` · added by ${u.created_by}` : ""}</div></td>
-                  <td><span className={`ops-badge ${u.role === "admin" ? "ops-badge--lead" : "ops-badge--unpaid"}`}>{u.role}</span></td>
-                  <td>
+                  <td data-label="Person"><b>{u.display_name || u.username}</b><div className="ops-small">@{u.username}{u.created_by ? ` · added by ${u.created_by}` : ""}</div></td>
+                  <td data-label="Role"><span className={`ops-badge ${u.role === "admin" ? "ops-badge--lead" : "ops-badge--unpaid"}`}>{u.role}</span></td>
+                  <td data-label="Permissions">
                     {u.role === "admin" ? <span className="ops-small">Everything</span> : (
                       <div className="ops-perm-tags">{u.permissions.map((p) => <span key={p} title={labels[p]}>{labels[p] || p}</span>)}</div>
                     )}
                   </td>
-                  <td className="ops-small">{u.last_login ? formatDate(u.last_login) : "never"}</td>
-                  <td>{u.active ? <span className="ops-badge ops-badge--verified">active</span> : <span className="ops-badge ops-badge--withdrawn">disabled</span>}</td>
-                  <td>
+                  <td data-label="Last login" className="ops-small">{u.last_login ? formatDate(u.last_login) : "never"}</td>
+                  <td data-label="Status">{u.active ? <span className="ops-badge ops-badge--verified">active</span> : <span className="ops-badge ops-badge--withdrawn">disabled</span>}</td>
+                  <td data-label="Actions">
                     {u.role === "admin" ? <span className="ops-small">Managed on the server</span> : (
                       <div className="ops-actions">
                         <button className="ops-btn ops-btn--sm" onClick={() => setEditing(u)}>Edit</button>

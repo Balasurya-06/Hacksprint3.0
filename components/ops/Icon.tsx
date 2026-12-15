@@ -21,6 +21,8 @@ const PATHS: Record<string, string> = {
   logout: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
   ticket: "M3 7a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-3a2 2 0 0 0 0-4zM13 5v2M13 17v2M13 11v2",
   phone: "M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z",
+  menu: "M4 6h16M4 12h16M4 18h16",
+  close: "M6 6l12 12M18 6L6 18",
   key: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zM15.5 7.5l3 3L22 7l-3-3",
 };
 
@@ -42,5 +44,15 @@ export function Brand({ sub }: { sub: string }) {
         <small>{sub}</small>
       </span>
     </Link>
+  );
+}
+
+/* Phones and tablets only (hidden by CSS on desktop): opens the dashboard sections. */
+export function MenuButton({ open, onToggle, flag }: { open: boolean; onToggle: () => void; flag?: boolean }) {
+  return (
+    <button type="button" className="ops-menu-btn" aria-expanded={open} aria-controls="ops-sections" onClick={onToggle}>
+      <Icon name={open ? "close" : "menu"} /> {open ? "Close" : "Menu"}
+      {flag && !open && <i aria-label="Action needed" />}
+    </button>
   );
 }

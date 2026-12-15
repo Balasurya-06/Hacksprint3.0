@@ -4,7 +4,7 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, errorText, formatDate, initSession } from "@/lib/api";
 import EntryPass, { type PassData } from "./EntryPass";
-import Icon, { Brand } from "@/components/ops/Icon";
+import Icon, { Brand, MenuButton } from "@/components/ops/Icon";
 
 type PayStatus = "unpaid" | "pending" | "verified" | "rejected";
 type Submission = {
@@ -127,6 +127,12 @@ export default function ParticipantPortal() {
 /* ── App shell: sidebar + top bar, same layout as the organiser console ── */
 function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDash: (d: Dashboard) => void; reload: () => Promise<boolean>; logout: () => void }) {
   const [tab, setTab] = useState<TabId>("overview");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const openTab = (id: TabId) => {
+    setTab(id);
+    setMenuOpen(false);
+    window.scrollTo({ top: 0 });
+  };
   const [refreshing, setRefreshing] = useState(false);
   const { me, team } = dash;
   const status = me.payment_status;
@@ -160,16 +166,17 @@ function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDa
 
   return (
     <div className="ops-app ops-app--admin">
-      <aside className="ops-side">
+      <aside className={`ops-side ${menuOpen ? "is-open" : ""}`} onKeyDown={(e) => e.key === "Escape" && setMenuOpen(false)}>
         <Brand sub="Participant dashboard" />
-        <nav className="ops-side-nav" aria-label="Dashboard sections">
+        <MenuButton open={menuOpen} onToggle={() => setMenuOpen((o) => !o)} flag={needsAction} />
+        <nav className="ops-side-nav" id="ops-sections" aria-label="Dashboard sections">
           {groups.map((g) => (
             <div key={g} style={{ display: "contents" }}>
               <p className="ops-side-label">{g}</p>
               {tabs
                 .filter((t) => t.group === g)
                 .map((t) => (
-                  <button key={t.id} className={`ops-side-item ${active.id === t.id ? "is-active" : ""}`} onClick={() => setTab(t.id)} aria-current={active.id === t.id ? "page" : undefined}>
+                  <button key={t.id} className={`ops-side-item ${active.id === t.id ? "is-active" : ""}`} onClick={() => openTab(t.id)} aria-current={active.id === t.id ? "page" : undefined}>
                     <Icon name={t.icon} /> {t.label}
                     {t.flag && <em aria-label="Action needed">{t.flag}</em>}
                   </button>
@@ -205,7 +212,7 @@ function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDa
           </div>
         </header>
         <div className="ops-content">
-          {active.id === "overview" && <OverviewView dash={dash} go={setTab} />}
+          {active.id === "overview" && <OverviewView dash={dash} go={openTab} />}
           {active.id === "payment" && <PaymentView dash={dash} setDash={setDash} />}
           {active.id === "team" && (
             <div style={{ maxWidth: 860 }}>

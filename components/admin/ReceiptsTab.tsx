@@ -120,22 +120,22 @@ export default function ReceiptsTab() {
 
       {!rows ? <div className="ops-spinner" /> : (
         <div className="ops-table-wrap">
-          <table className="ops-table">
+          <table className="ops-table ops-table--cards">
             <thead>
               <tr><th>Payment ID</th><th className="num">Amount</th><th>Status</th><th>Payer</th><th>Paid at</th><th>Claimed by</th><th /></tr>
             </thead>
             <tbody>
               {shown.map((r) => (
                 <tr key={r.id}>
-                  <td className="ops-mono" style={{ userSelect: "all" }}>{r.payment_id}<div className="ops-small">{r.source} · {formatDate(r.imported_at)}</div></td>
-                  <td className="num">{r.amount ?? "—"}</td>
-                  <td style={{ color: r.status_ok ? "#4ade80" : "#ff7a70" }}>{r.status || "listed"}</td>
-                  <td className="ops-small">{r.payer_name}<br />{r.email}<br />{r.phone}</td>
-                  <td className="ops-small">{r.paid_at || "—"}</td>
-                  <td className="ops-small">
+                  <td data-label="Payment ID" className="ops-mono" style={{ userSelect: "all" }}>{r.payment_id}<div className="ops-small">{r.source} · {formatDate(r.imported_at)}</div></td>
+                  <td data-label="Amount" className="num">{r.amount ?? "—"}</td>
+                  <td data-label="Status" style={{ color: r.status_ok ? "#4ade80" : "#ff7a70" }}>{r.status || "listed"}</td>
+                  <td data-label="Payer" className="ops-small">{r.payer_name}<br />{r.email}<br />{r.phone}</td>
+                  <td data-label="Paid at" className="ops-small">{r.paid_at || "—"}</td>
+                  <td data-label="Claimed by" className="ops-small">
                     {r.claimed_by ? <>{r.claimed_by.member} · {r.claimed_by.team}<br /><span className={`ops-badge ops-badge--${r.claimed_by.status}`}>{r.claimed_by.status}</span></> : <span style={{ color: "#ffd34d" }}>Not claimed</span>}
                   </td>
-                  <td><button className="ops-btn ops-btn--sm ops-btn--danger" onClick={() => remove(r)} aria-label={`Delete ${r.payment_id}`}>✕</button></td>
+                  <td data-label="Actions"><button className="ops-btn ops-btn--sm ops-btn--danger" onClick={() => remove(r)} aria-label={`Delete ${r.payment_id}`}>✕</button></td>
                 </tr>
               ))}
             </tbody>

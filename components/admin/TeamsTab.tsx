@@ -159,7 +159,7 @@ export default function TeamsTab({ can }: { can: Can }) {
           {open.has(t.id) && (
             <div style={{ marginTop: 14 }}>
               <div className="ops-table-wrap">
-                <table className="ops-table">
+                <table className="ops-table ops-table--cards">
                   <thead>
                     <tr>
                       <th>Member</th>
@@ -173,30 +173,30 @@ export default function TeamsTab({ can }: { can: Can }) {
                   <tbody>
                     {t.members.map((m) => (
                       <tr key={m.id}>
-                        <td>
+                        <td data-label="Member">
                           <b>{m.name}</b> {m.is_leader && <span className="ops-badge ops-badge--lead">Lead</span>}
                           {m.college && <div className="ops-small">{m.college}</div>}
                         </td>
-                        <td className="ops-small">
+                        <td data-label="Contact" className="ops-small">
                           {m.email}
                           <br />
                           {m.phone || "—"}
                         </td>
-                        <td>
+                        <td data-label="Payment">
                           <PayBadge status={m.payment_status} />
                           {m.submission && <div className="ops-small ops-mono">{m.submission.transaction_id}</div>}
                           {m.submission?.reject_reason && m.payment_status === "rejected" && <div className="ops-small">“{m.submission.reject_reason}”</div>}
                         </td>
-                        <td className="ops-small">
+                        <td data-label="Pass" className="ops-small">
                           {m.pass_code ? <span className="ops-mono">{m.pass_code}</span> : "—"}
                           {m.checked_in_at && <div style={{ color: "#4ade80" }}>In: {formatDate(m.checked_in_at)}</div>}
                         </td>
-                        <td className="ops-small">
+                        <td data-label="Activity" className="ops-small">
                           Invited: {m.invited_at ? formatDate(m.invited_at) : "no"}
                           <br />
                           Login: {m.last_login_at ? formatDate(m.last_login_at) : "never"}
                         </td>
-                        <td>
+                        <td data-label="Actions">
                           <div className="ops-actions">
                             {canEdit && <button className="ops-btn ops-btn--sm" onClick={() => setModal({ kind: "editMember", team: t, member: m })}>Edit</button>}
                             {can("payments") && (m.payment_status === "unpaid" || m.payment_status === "rejected") && (
@@ -438,9 +438,9 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (msg: s
             )}
             {result.errors.length === 0 && (
               <div className="ops-table-wrap" style={{ maxHeight: 260, overflow: "auto" }}>
-                <table className="ops-table">
+                <table className="ops-table ops-table--cards">
                   <thead><tr><th>Team</th><th>Status</th><th>Members</th></tr></thead>
-                  <tbody>{result.preview.map((p) => <tr key={p.name}><td>{p.name}</td><td>{p.status}</td><td className="ops-small">{p.members.join(", ")}</td></tr>)}</tbody>
+                  <tbody>{result.preview.map((p) => <tr key={p.name}><td data-label="Team">{p.name}</td><td data-label="Status">{p.status}</td><td data-label="Members" className="ops-small">{p.members.join(", ")}</td></tr>)}</tbody>
                 </table>
               </div>
             )}
