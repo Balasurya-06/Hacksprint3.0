@@ -56,9 +56,8 @@ function Badge({ status }: { status: PayStatus }) {
 type TabId = "overview" | "payment" | "team" | "checklist" | "medical" | "help";
 
 export default function ParticipantPortal() {
-  const [stage, setStage] = useState<"loading" | "email" | "code" | "dash">("loading");
+  const [stage, setStage] = useState<"loading" | "login" | "dash">("loading");
   const [dash, setDash] = useState<Dashboard | null>(null);
-  const [email, setEmail] = useState("");
   const [error, setError] = useState("");
 
   const loadDashboard = useCallback(async () => {
@@ -70,11 +69,11 @@ export default function ParticipantPortal() {
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         setDash(null);
-        setStage("email");
+        setStage("login");
         return false;
       }
       setError(errorText(e));
-      setStage((s) => (s === "loading" ? "email" : s));
+      setStage((s) => (s === "loading" ? "login" : s));
       return false;
     }
   }, []);
@@ -98,7 +97,7 @@ export default function ParticipantPortal() {
   const logout = async () => {
     await api("auth/logout", { method: "POST" }).catch(() => undefined);
     setDash(null);
-    setStage("email");
+    setStage("login");
   };
 
   if (stage === "loading")
@@ -119,15 +118,7 @@ export default function ParticipantPortal() {
         </Link>
       </header>
       <main className="ops-portal ops-portal--center">
-        <LoginCard
-          stage={stage === "code" ? "code" : "email"}
-          email={email}
-          setEmail={setEmail}
-          onSent={() => setStage("code")}
-          onBack={() => setStage("email")}
-          onLoggedIn={loadDashboard}
-          initialError={error}
-        />
+        <LoginCard onLoggedIn={loadDashboard} initialError={error} />
       </main>
     </div>
   );
@@ -238,53 +229,23 @@ function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDa
   );
 }
 
-/* ── Login (email → 6-digit code) ───────────────────────────────────── */
-function LoginCard(props: {
-  stage: "email" | "code";
-  email: string;
-  setEmail: (v: string) => void;
-  onSent: () => void;
-  onBack: () => void;
-  onLoggedIn: () => Promise<boolean>;
-  initialError: string;
-}) {
-  const { stage, email, setEmail, onSent, onBack, onLoggedIn, initialError } = props;
-  const [code, setCode] = useState("");
+/* ── Login (registered email + common participant password) ─────────── */
+function LoginCard({ onLoggedIn, initialError }: { onLoggedIn: () => Promise<boolean>; initialError: string }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialError);
-  const [info, setInfo] = useState("");
-  const [cooldown, setCooldown] = useState(0);
 
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
-    return () => clearTimeout(t);
-  }, [cooldown]);
-
-  const send = async (e?: FormEvent) => {
-    e?.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const r = await api<{ message: string }>("auth/request-code", { body: { email } });
-      setInfo(r.message);
-      setCooldown(60);
-      setCode("");
-      onSent();
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const verify = async (e: FormEvent) => {
+  const login = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      await api("auth/verify-code", { body: { email, code } });
-      await onLoggedIn();
+      await api("auth/login", { body: { email, password } });
+      if (!(await onLoggedIn())) {
+        setError("We couldn't open your dashboard. Please try again.");
+        setBusy(false);
+      }
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
@@ -295,56 +256,28 @@ function LoginCard(props: {
     <div className="ops-card ops-card--accent">
       <p className="ops-eyebrow">Final round · Participant portal</p>
       <h1 className="ops-h1" style={{ fontSize: "clamp(2rem, 6vw, 2.8rem)" }}>
-        {stage === "email" ? "Log in" : "Enter your code"}
+        Log in
       </h1>
-      {stage === "email" ? (
-        <form className="ops-form" onSubmit={send} style={{ marginTop: 14 }}>
-          <p className="ops-muted">
-            Only members of <b>shortlisted teams</b> can log in. Use the email address you registered with. We&apos;ll send you a one-time code. No password needed.
-          </p>
-          <label className="ops-field">
-            <span>Email address</span>
-            <input className="ops-input" type="email" inputMode="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
-          </label>
-          {error && <div className="ops-alert ops-alert--error">{error}</div>}
-          <button className="ops-btn ops-btn--primary ops-btn--block" disabled={busy || !email}>
-            {busy ? "Sending…" : "Send login code"}
-          </button>
-          <p className="ops-small">
-            Not sure if you made it? <Link className="ops-link" href="/#results">Check your result</Link> on the home page.
-          </p>
-        </form>
-      ) : (
-        <form className="ops-form" onSubmit={verify} style={{ marginTop: 14 }}>
-          {info && <div className="ops-alert">{info}</div>}
-          <label className="ops-field">
-            <span>6-digit code sent to {email}</span>
-            <input
-              className="ops-input ops-input--code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="\d{6}"
-              maxLength={6}
-              required
-              autoFocus
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-            />
-          </label>
-          {error && <div className="ops-alert ops-alert--error">{error}</div>}
-          <button className="ops-btn ops-btn--primary ops-btn--block" disabled={busy || code.length !== 6}>
-            {busy ? "Checking…" : "Log in"}
-          </button>
-          <div className="ops-actions" style={{ justifyContent: "space-between" }}>
-            <button type="button" className="ops-link" onClick={onBack}>
-              ← Use a different email
-            </button>
-            <button type="button" className="ops-link" onClick={() => send()} disabled={cooldown > 0 || busy}>
-              {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
-            </button>
-          </div>
-        </form>
-      )}
+      <form className="ops-form" onSubmit={login} style={{ marginTop: 14 }}>
+        <p className="ops-muted">
+          Only members of <b>shortlisted teams</b> can log in. Use the email address you registered with and the participant password shared by the organisers.
+        </p>
+        <label className="ops-field">
+          <span>Email address</span>
+          <input className="ops-input" type="email" inputMode="email" autoComplete="username" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+        </label>
+        <label className="ops-field">
+          <span>Participant password</span>
+          <input className="ops-input" type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        {error && <div className="ops-alert ops-alert--error">{error}</div>}
+        <button className="ops-btn ops-btn--primary ops-btn--block" disabled={busy || !email || !password}>
+          {busy ? "Logging in…" : "Log in"}
+        </button>
+        <p className="ops-small">
+          Not sure if you made it? <Link className="ops-link" href="/#results">Check your result</Link> on the home page.
+        </p>
+      </form>
     </div>
   );
 }

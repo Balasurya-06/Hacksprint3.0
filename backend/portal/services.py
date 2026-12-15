@@ -92,35 +92,18 @@ def team_verdict(query: str) -> dict:
     return {"status": team.status, "team": {"code": team.code, "name": team.name, "track": team.track, "members": team.members.count()}}
 
 
-# ── Login codes ────────────────────────────────────────────────────────
+# ── Login (participants: common password, admins: emailed code) ────────────────────────────────────────────────────────
 def _hash_code(email: str, code: str) -> str:
     return hmac.new(settings.SECRET_KEY.encode(), f"{email}:{code}".encode(), hashlib.sha256).hexdigest()
 
 
-def issue_login_code(member: Member) -> None:
-    code = f"{secrets.randbelow(1_000_000):06d}"
-    with transaction.atomic():
-        LoginCode.objects.filter(email=member.email, used=False).update(used=True)
-        LoginCode.objects.create(
-            email=member.email,
-            code_hash=_hash_code(member.email, code),
-            expires_at=timezone.now() + timedelta(seconds=settings.HS_OTP_TTL_SECONDS),
-        )
-    minutes = settings.HS_OTP_TTL_SECONDS // 60
-    send_mail_safe(
-        member.email,
-        f"{code} is your HackSprint 3.0 login code",
-        f"Hi {member.name},\n\n"
-        f"Your HackSprint 3.0 login code is: {code}\n\n"
-        f"It works once and expires in {minutes} minutes. Never share it with anyone, "
-        f"organisers will never ask for it.\n\n"
-        f"If you didn't try to log in, you can ignore this email.\n\n— Team HackSprint 3.0",
-        raise_on_error=True,
-    )
+def check_participant_password(password: str) -> bool:
+    expected = settings.HS_PARTICIPANT_PASSWORD
+    return bool(expected) and hmac.compare_digest(password.encode(), expected.encode())
 
 
 def staff_code_key(email: str) -> str:
-    """Admin codes live in the same table under a prefixed key, so a participant code can never open the console."""
+    """Prefixed key under which an admin's codes are stored."""
     return f"staff:{email}"
 
 
@@ -314,7 +297,8 @@ def send_invites(members) -> tuple[int, int]:
             f"for the HackSprint 3.0 final round.\n\n"
             f"Every team member pays the entry fee of Rs. {cfg.fee_inr} individually and gets a personal entry pass.\n\n"
             f"1. Go to {settings.SITE_URL}/portal\n"
-            f"2. Log in with this email address ({m.email}). We'll email you a one-time code.\n"
+            f"2. Log in with this email address ({m.email}) and the participant password.\n"
+            f"   Password: {settings.HS_PARTICIPANT_PASSWORD}\n"
             f"3. Click 'Pay Rs. {cfg.fee_inr}', complete the payment, then paste your transaction ID back in the portal.\n"
             f"4. After we verify it with the college's payment records, your entry pass unlocks.\n\n"
             f"Please complete it before {deadline}.\n\n— Team HackSprint 3.0"

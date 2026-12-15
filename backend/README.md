@@ -1,6 +1,6 @@
 # HackSprint 3.0 — Final-round payments backend (Django)
 
-Participants log in with an emailed one-time code, pay ₹300 each on the college's
+Participants log in with their registered email and a common password, pay ₹300 each on the college's
 Razorpay/DigiCampus page, and submit their transaction ID. Organisers match each ID
 against the college's payment report and verify it. Only then is the member's
 personal QR entry pass unlocked, and it can be used only once at the gate.
@@ -20,11 +20,12 @@ that doesn't carry `PROXY_SHARED_SECRET`, so the backend can't be called around 
 |---|---|---|
 | `/#results` | Public | Home-page reveal: a team types its name, a 10-second countdown runs, then shortlisted / waitlist / not on the list |
 | `/results` | Public | Shortlisted teams + waitlist (names and codes only, no contact details) |
-| `/portal` | Participants | Email-code login, prefilled payment link, submit transaction ID, status, team edits (lead), entry pass |
+| `/portal` | Participants | Email + common password login, prefilled payment link, submit transaction ID, status, team edits (lead), entry pass |
 | `/admin` | Admin / coordinators | Overview, payment verification, college payment list, teams, medical notes, gate check-in, coordinators, settings, activity log |
 
 **Who can log in to `/portal`:** only members of teams with status *shortlisted*, and only after
-the admin publishes the results. Waitlist teams can't log in until you move them to shortlisted.
+the admin publishes the results. They use their registered email plus the one password set in
+`PARTICIPANT_COMMON_PASSWORD`; invitation emails include it. Waitlist teams can't log in until you move them to shortlisted.
 
 **Admin login:** the addresses in `ADMIN_LOGIN_EMAILS` (comma-separated) log in at `/admin` with an emailed 6-digit code and get full access. An admin account is created for each address on first login. Admins can't log in with a password. Coordinators (created by an admin in the console) use a username and password.
 
@@ -54,7 +55,7 @@ PROXY_SHARED_SECRET=<same value as backend/.env>
 ```
 
 Then `npm run dev` and open http://localhost:3000/portal (log in as `arun@example.com`;
-in DEBUG mode the code is printed in the Django console) and http://localhost:3000/admin.
+the password is `hacksprint-dev` unless you set `PARTICIPANT_COMMON_PASSWORD`) and http://localhost:3000/admin.
 
 Tests: `.venv/Scripts/python manage.py test portal`
 
@@ -65,8 +66,10 @@ Tests: `.venv/Scripts/python manage.py test portal`
    - Build: `pip install -r requirements.txt && python manage.py collectstatic --noinput`
    - Release/pre-deploy: `python manage.py migrate && python manage.py createcachetable`
    - Start: `gunicorn config.wsgi --workers 3 --timeout 30 --bind 0.0.0.0:$PORT`
+   - Set `DJANGO_ALLOWED_HOSTS` to include the hostname used by `BACKEND_URL` (for example, `api.hacksprint.tech`).
    - Environment: every production variable in `.env.example`. The server **refuses to
-     start** if the secret key, allowed hosts, database, proxy secret or email settings are missing.
+     start** if the secret key, allowed hosts, database, proxy secret, participant password
+     (`PARTICIPANT_COMMON_PASSWORD`, 8+ characters) or email settings are missing.
 3. **Vercel** (the website), under Project → Settings → Environment Variables:
    - `BACKEND_URL=https://<your-backend-host>` (https!)
    - `PROXY_SHARED_SECRET=<exactly the same value as the backend>`
@@ -80,10 +83,10 @@ Tests: `.venv/Scripts/python manage.py test portal`
 
 ### Email
 
-Participants log in with emailed codes, so email must work. With a Gmail account, turn on
+Admin login codes, invitations and pass notices are emailed, so email must work. With a Gmail account, turn on
 2-step verification and create an **App Password** (never use the real password).
-**Gmail sends at most ~500 emails a day.** 80 teams ≈ 400 people × (invite + login
-code + pass notice) is more than that. Either send invitations over two days, or use a
+**Gmail sends at most ~500 emails a day.** 80 teams ≈ 400 people × (invite + pass
+notice) is more than that. Either send invitations over two days, or use a
 transactional email service with SMTP (Amazon SES, Brevo, Mailgun, Zoho ZeptoMail) via
 the same `EMAIL_*` variables.
 
@@ -102,7 +105,8 @@ the same `EMAIL_*` variables.
 
 ## Security summary
 
-- Participants: no passwords. 6-digit codes are stored only as hashes, expire in 10 minutes and burn after 5 wrong tries. Resends and attempts are rate-limited per email and per IP.
+- Participants: registered email + one common password, so anyone who knows the password and a participant's email can open that participant's portal (details, medical note, pass). Attempts are rate-limited per email and per IP. Changing the password does not end sessions that are already open (they last up to 3 days).
+- Admins: emailed 6-digit codes are stored only as hashes, expire in 10 minutes and burn after 5 wrong tries.
 - Organisers: Django password hashing, minimum 12-character passwords, 15-minute lockout after 6 failures, 10-hour sessions.
 - Session cookie is HttpOnly + Secure + SameSite. CSRF is checked on every change. HSTS, no-sniff and frame-deny headers are set, and `/api` answers are never cached.
 - Backend reachable only through the website (shared secret, constant-time compare). The Django admin is off unless `ENABLE_DJANGO_ADMIN=true`.

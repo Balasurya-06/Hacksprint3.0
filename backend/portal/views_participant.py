@@ -1,4 +1,4 @@
-"""Participant endpoints: email-code login, dashboard, payment submission, team edits, entry pass."""
+"""Participant endpoints: login (email + common password), dashboard, payment submission, team edits, entry pass."""
 
 import hashlib
 from datetime import date
@@ -26,9 +26,8 @@ from .security import (
     read_json,
 )
 from .services import (
-    check_login_code,
+    check_participant_password,
     config_public,
-    issue_login_code,
     latest_submission,
     member_public,
     payment_url_for,
@@ -36,7 +35,8 @@ from .services import (
     submit_payment,
 )
 
-GENERIC_SENT = "If this email belongs to a shortlisted participant, a 6-digit code is on its way. Check your inbox and spam folder."
+# One answer for every failure, so the form doesn't reveal who is registered or shortlisted.
+LOGIN_FAILED = "Wrong email or password. Use the email you registered with. Only shortlisted teams can log in, once the results are announced."
 
 
 def _may_log_in(member: Member | None) -> bool:
@@ -49,33 +49,15 @@ def _key(value: str) -> str:
 
 
 @api_view(["POST"])
-def request_code(request):
+def login(request):
     data = read_json(request)
     email = clean_email(data.get("email"))
-    ip = client_ip(request)
-    enforce_limit(f"otp-ip:{ip}", 20, 3600)
-    enforce_limit(f"otp-email:{_key(email)}", 3, 600, "A code was sent recently. Wait 10 minutes before asking again, and check your spam folder.")
+    password = clean_text(data.get("password"), "Password", max_len=128)
+    enforce_limit(f"member-login-ip:{client_ip(request)}", 30, 3600)
+    enforce_limit(f"member-login-email:{_key(email)}", 10, 3600)
     member = Member.objects.select_related("team").filter(email=email).first()
-    if _may_log_in(member):
-        issue_login_code(member)
-        audit(request, "login_code_sent", member.email)
-    return JsonResponse({"ok": True, "message": GENERIC_SENT})
-
-
-@api_view(["POST"])
-def verify_code(request):
-    data = read_json(request)
-    email = clean_email(data.get("email"))
-    code = clean_text(data.get("code"), "Code", max_len=6, min_len=6)
-    if not code.isdigit():
-        raise ApiError("The code is 6 digits.")
-    enforce_limit(f"otp-verify-ip:{client_ip(request)}", 30, 3600)
-    enforce_limit(f"otp-verify-email:{_key(email)}", 10, 3600)
-    if not check_login_code(email, code):
-        raise ApiError("That code is wrong or has expired. Ask for a new one.", 400)
-    member = Member.objects.select_related("team").filter(email=email).first()
-    if not _may_log_in(member):
-        raise ApiError("Login opens for shortlisted teams once the results are announced.", 403)
+    if not check_participant_password(password) or not _may_log_in(member):
+        raise ApiError(LOGIN_FAILED, 400)
     # Fresh session id on every login (stops session fixation); staff login on the same browser is dropped.
     if request.user.is_authenticated:
         auth_logout(request)
@@ -267,4 +249,4 @@ def my_pass(request):
     )
 
 
-__all__ = ["request_code", "verify_code", "logout", "me", "submit_txn", "add_member", "change_member", "update_medical", "my_pass", "current_member"]
+__all__ = ["login", "logout", "me", "submit_txn", "add_member", "change_member", "update_medical", "my_pass", "current_member"]

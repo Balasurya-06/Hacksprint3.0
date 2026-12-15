@@ -11,11 +11,12 @@ from django.utils import timezone
 
 from .models import CollegeReceipt, EntryPass, Member, PaymentSubmission, SiteConfig, Team
 
+PASSWORD = "common-test-pass"
 SECRET = "test-proxy-secret-0123456789-abcdefghijklmnop"
 H = {"HTTP_X_HS_PROXY_SECRET": SECRET}
 
 
-@override_settings(PROXY_SHARED_SECRET=SECRET, HS_RESULTS_REVEAL_AT=datetime(2026, 1, 1, tzinfo=dt_timezone.utc))
+@override_settings(PROXY_SHARED_SECRET=SECRET, HS_PARTICIPANT_PASSWORD=PASSWORD, HS_RESULTS_REVEAL_AT=datetime(2026, 1, 1, tzinfo=dt_timezone.utc))
 class Base(TestCase):
     def setUp(self):
         cache.clear()
@@ -39,11 +40,7 @@ class Base(TestCase):
 
     def login_member(self, email):
         client = self.c()
-        mail.outbox.clear()
-        r = self.post(client, "/api/auth/request-code", {"email": email})
-        self.assertEqual(r.status_code, 200)
-        code = re.search(r"\b(\d{6})\b", mail.outbox[-1].subject).group(1)
-        r = self.post(client, "/api/auth/verify-code", {"email": email, "code": code})
+        r = self.post(client, "/api/auth/login", {"email": email, "password": PASSWORD})
         self.assertEqual(r.status_code, 200, r.content)
         return client
 
@@ -64,11 +61,11 @@ class GateAndCsrfTests(Base):
 
     def test_csrf_enforced(self):
         client = self.c(csrf=True)
-        r = self.post(client, "/api/auth/request-code", {"email": "arun@example.com"})
+        r = self.post(client, "/api/auth/login", {"email": "arun@example.com", "password": PASSWORD})
         self.assertEqual(r.status_code, 403)
         client.get("/api/session")
         token = client.cookies["hs_csrf"].value
-        r = client.post("/api/auth/request-code", data=json.dumps({"email": "arun@example.com"}), content_type="application/json", HTTP_X_CSRFTOKEN=token)
+        r = client.post("/api/auth/login", data=json.dumps({"email": "arun@example.com", "password": PASSWORD}), content_type="application/json", HTTP_X_CSRFTOKEN=token)
         self.assertEqual(r.status_code, 200)
 
     def test_results_only_when_published(self):
@@ -84,25 +81,27 @@ class GateAndCsrfTests(Base):
 
 
 class LoginTests(Base):
-    def test_unknown_email_gets_same_answer_and_no_mail(self):
-        r = self.post(self.c(), "/api/auth/request-code", {"email": "nobody@example.com"})
-        self.assertEqual(r.status_code, 200)
+    def test_unknown_email_and_wrong_password_get_same_answer(self):
+        unknown = self.post(self.c(), "/api/auth/login", {"email": "nobody@example.com", "password": PASSWORD})
+        wrong = self.post(self.c(), "/api/auth/login", {"email": "arun@example.com", "password": "wrong-password"})
+        self.assertEqual((unknown.status_code, wrong.status_code), (400, 400))
+        self.assertEqual(unknown.json(), wrong.json())
+
+    def test_login_sends_no_mail(self):
+        mail.outbox.clear()
+        self.login_member("arun@example.com")
         self.assertEqual(len(mail.outbox), 0)
 
-    def test_code_resend_rate_limited(self):
+    def test_attempts_rate_limited(self):
         client = self.c()
-        for _ in range(3):
-            self.assertEqual(self.post(client, "/api/auth/request-code", {"email": "arun@example.com"}).status_code, 200)
-        self.assertEqual(self.post(client, "/api/auth/request-code", {"email": "arun@example.com"}).status_code, 429)
+        for _ in range(10):
+            self.assertEqual(self.post(client, "/api/auth/login", {"email": "arun@example.com", "password": "wrong-password"}).status_code, 400)
+        self.assertEqual(self.post(client, "/api/auth/login", {"email": "arun@example.com", "password": PASSWORD}).status_code, 429)
 
-    def test_wrong_codes_burn_the_code(self):
-        client = self.c()
-        self.post(client, "/api/auth/request-code", {"email": "arun@example.com"})
-        good = re.search(r"\b(\d{6})\b", mail.outbox[-1].subject).group(1)
-        bad = "000000" if good != "000000" else "111111"
-        for _ in range(5):
-            self.assertEqual(self.post(client, "/api/auth/verify-code", {"email": "arun@example.com", "code": bad}).status_code, 400)
-        self.assertEqual(self.post(client, "/api/auth/verify-code", {"email": "arun@example.com", "code": good}).status_code, 400)
+    def test_unset_password_never_logs_in(self):
+        with self.settings(HS_PARTICIPANT_PASSWORD=""):
+            self.assertEqual(self.post(self.c(), "/api/auth/login", {"email": "arun@example.com", "password": ""}).status_code, 400)
+            self.assertEqual(self.post(self.c(), "/api/auth/login", {"email": "arun@example.com", "password": PASSWORD}).status_code, 400)
 
     def test_dashboard_and_prefilled_payment_link(self):
         client = self.login_member("arun@example.com")
@@ -334,15 +333,14 @@ class CoordinatorAndRulesTests(Base):
         cfg = SiteConfig.load()
         cfg.results_published = False
         cfg.save()
-        self.post(self.c(), "/api/auth/request-code", {"email": "arun@example.com"})
-        self.assertEqual(len(mail.outbox), 0)
+        r = self.post(self.c(), "/api/auth/login", {"email": "arun@example.com", "password": PASSWORD})
+        self.assertEqual(r.status_code, 400)
         cfg.results_published = True
         cfg.save()
         wait = Team.objects.create(code="HS3-T009", name="Waiters", status=Team.Status.WAITLIST)
         Member.objects.create(team=wait, name="Wait Person", email="wait@example.com", is_leader=True)
-        mail.outbox.clear()
-        self.post(self.c(), "/api/auth/request-code", {"email": "wait@example.com"})
-        self.assertEqual(len(mail.outbox), 0)
+        r = self.post(self.c(), "/api/auth/login", {"email": "wait@example.com", "password": PASSWORD})
+        self.assertEqual(r.status_code, 400)
         # A logged-in member is logged out when the team is moved off the shortlist.
         arun = self.login_member("arun@example.com")
         self.team.status = Team.Status.WAITLIST
@@ -415,13 +413,11 @@ class AdminEmailCodeTests(Base):
         r = self.post(client, "/api/admin/login/verify-code", {"email": "arun@example.com", "code": "123456"})
         self.assertEqual(r.status_code, 400)
 
-    def test_participant_code_cannot_open_console(self):
+    def test_participant_login_cannot_open_console(self):
         Member.objects.create(team=self.team, name="Boss", email="boss@example.com", phone="9876511111")
-        client = self.c()
-        mail.outbox.clear()
-        self.post(client, "/api/auth/request-code", {"email": "boss@example.com"})
-        r = self.post(client, "/api/admin/login/verify-code", {"email": "boss@example.com", "code": self._code()})
-        self.assertEqual(r.status_code, 400)
+        client = self.login_member("boss@example.com")
+        self.assertEqual(client.get("/api/admin/me").status_code, 401)
+        self.assertEqual(client.get("/api/admin/stats").status_code, 401)
 
 
 class ResultsCheckTests(Base):
@@ -451,9 +447,8 @@ class RevealTimeTests(Base):
             self.assertEqual(self.post(client, "/api/results/check", {"team": "Viagra Coders"}).json(), {"published": False})
             self.assertFalse(client.get("/api/results").json()["published"])
             self.assertFalse(client.get("/api/session").json()["config"]["results_published"])
-            mail.outbox.clear()
-            self.post(client, "/api/auth/request-code", {"email": "arun@example.com"})
-            self.assertEqual(len(mail.outbox), 0)
+            r = self.post(client, "/api/auth/login", {"email": "arun@example.com", "password": PASSWORD})
+            self.assertEqual(r.status_code, 400)
             # The admin preview still works, for testing.
             r = self.post(self.login_staff(), "/api/admin/results/preview", {"team": "Viagra Coders"})
             self.assertEqual(r.json()["status"], "shortlisted")

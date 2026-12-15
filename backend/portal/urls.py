@@ -11,8 +11,7 @@ urlpatterns = [
     path("results", c.results),
     path("results/check", c.results_check),
     # Participants
-    path("auth/request-code", p.request_code),
-    path("auth/verify-code", p.verify_code),
+    path("auth/login", p.login),
     path("auth/logout", p.logout),
     path("me", p.me),
     path("me/payment", p.submit_txn),
