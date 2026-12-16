@@ -306,11 +306,16 @@ def teams(request):
 def team_detail(request, team_id: int):
     team = _team_by_id(team_id)
     if request.method == "DELETE":
-        if team.members.filter(payment_status=Member.PayStatus.VERIFIED).exists():
-            raise ApiError("This team has verified payments. Mark it 'withdrawn' instead of deleting.", 409)
         code = team.code
+        paid = team.members.filter(payment_status=Member.PayStatus.VERIFIED).count()
+        if paid:  # real money is recorded here: admins only, and they must type the team code
+            if staff_role(request.user) != "admin":
+                raise ApiError("This team has verified payments. Only an admin can delete it.", 403)
+            if str(read_json(request).get("confirm", "")).strip().upper() != code.upper():
+                raise ApiError(f"This team has verified payments. Type {code} to delete it.", 409)
+        record = {"name": team.name, "members": [m.email for m in team.members.all()], "verified_payments": paid}
         team.delete()
-        audit(request, "team_deleted", code)
+        audit(request, "team_deleted", code, **record)
         return JsonResponse({"ok": True})
     fields = _team_fields(read_json(request), partial=True)
     for k, v in fields.items():

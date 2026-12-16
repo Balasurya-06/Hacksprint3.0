@@ -50,3 +50,7 @@ backend/db.sqlite3
 __pycache__/
 *.pyc
 backend/staticfiles/
+
+# Participant data backups (the repository is public)
+/backend/backups/
+hacksprint-backup-*.json

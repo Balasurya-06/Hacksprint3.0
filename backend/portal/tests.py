@@ -1,4 +1,7 @@
 import json
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from datetime import datetime, timedelta, timezone as dt_timezone
 import re
 from unittest.mock import patch
@@ -6,11 +9,12 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.cache import cache
+from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from .models import CollegeReceipt, EntryPass, EventConfig, Member, PaymentSubmission, SiteConfig, StayRequest, Team
+from .models import CollegeReceipt, EntryPass, EventConfig, Member, PaymentSubmission, SiteConfig, StaffProfile, StayRequest, Team
 
 PASSWORD = "common-test-pass"
 ADMIN_PASSWORD = "Adm#in!te$t@4X"
@@ -268,6 +272,22 @@ class AdminTests(Base):
         # Re-importing the same file is refused (duplicates), nothing written.
         r = admin.post("/api/admin/teams/import", {"file": SimpleUploadedFile("t.csv", csv_bytes)})
         self.assertEqual(r.status_code, 422)
+
+    def test_delete_paid_team_needs_admin_and_typed_code(self):
+        url = f"/api/admin/teams/{self.team.id}"
+        Member.objects.filter(pk=self.lead.pk).update(payment_status="verified")
+        EntryPass.objects.create(member=self.lead)
+        StaffProfile.objects.create(user=self.vol, permissions=["teams_view", "teams_edit"])
+        coord = self.login_staff("gate1", "another-long-password-123")
+        self.assertEqual(self.post(coord, url, {"confirm": "HS3-T001"}, method="delete").status_code, 403)
+        admin = self.login_staff()
+        self.assertEqual(admin.delete(url).status_code, 409)
+        self.assertEqual(self.post(admin, url, {"confirm": "HS3-T002"}, method="delete").status_code, 409)
+        self.assertTrue(Team.objects.exists())
+        self.assertEqual(self.post(admin, url, {"confirm": "hs3-t001"}, method="delete").status_code, 200)
+        self.assertFalse(Team.objects.exists() or Member.objects.exists() or EntryPass.objects.exists())
+        unpaid = Team.objects.create(code="HS3-T009", name="Unpaid")
+        self.assertEqual(coord.delete(f"/api/admin/teams/{unpaid.id}").status_code, 200)
 
     def test_export_is_csv_injection_safe(self):
         self.lead.name = "=HYPERLINK(1)"
@@ -586,3 +606,20 @@ class SessionTests(Base):
         with self.assertNumQueries(0):
             r = self.c().get("/api/session")
         self.assertIn("hs_csrf", r.cookies)
+
+
+class ClearParticipantsTests(Base):
+    def test_needs_yes_keeps_staff_and_can_be_restored(self):
+        EntryPass.objects.create(member=self.lead, checked_in_at=timezone.now(), checked_in_by=self.admin)
+        PaymentSubmission.objects.create(member=self.lead, transaction_id="pay_ABC1234567", amount_inr=300)
+        with TemporaryDirectory() as tmp, override_settings(BASE_DIR=Path(tmp)):
+            call_command("clear_participants", stdout=StringIO())
+            self.assertEqual(Member.objects.count(), 2)  # dry run
+            call_command("clear_participants", "--yes", stdout=StringIO())
+            self.assertFalse(Team.objects.exists() or Member.objects.exists() or PaymentSubmission.objects.exists() or EntryPass.objects.exists())
+            self.assertEqual(get_user_model().objects.count(), 2)
+            self.assertTrue(SiteConfig.load().payments_open)
+            call_command("loaddata", str(next(Path(tmp, "backups").glob("*.json"))), stdout=StringIO())
+        self.assertEqual(Member.objects.count(), 2)
+        self.assertIsNotNone(EntryPass.objects.get().checked_in_at)
+

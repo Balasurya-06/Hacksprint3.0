@@ -23,6 +23,7 @@ export default function TeamsTab({ can }: { can: Can }) {
     | { kind: "addMember"; team: AdminTeam }
     | { kind: "editMember"; team: AdminTeam; member: AdminMember }
     | { kind: "record"; member: AdminMember }
+    | { kind: "delete"; team: AdminTeam }
   >(null);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
@@ -62,11 +63,11 @@ export default function TeamsTab({ can }: { can: Can }) {
       return n;
     });
 
-  const run = async (fn: () => Promise<void>, ok?: string) => {
+  /* fn returns false when the person pressed Cancel, so no success message is shown. */
+  const run = async (fn: () => Promise<void | false>, ok?: string) => {
     setError("");
     try {
-      await fn();
-      if (ok) setMsg(ok);
+      if ((await fn()) !== false && ok) setMsg(ok);
     } catch (e) {
       setError(errorText(e));
     }
@@ -74,20 +75,13 @@ export default function TeamsTab({ can }: { can: Can }) {
 
   const setTeamStatus = (t: AdminTeam, s: TeamStatus) =>
     run(async () => {
-      if (!window.confirm(`Change ${t.code} ${t.name} to "${s}"?`)) return;
+      if (!window.confirm(`Change ${t.code} ${t.name} to "${s}"?`)) return false;
       replaceTeam((await api<{ team: AdminTeam }>(`admin/teams/${t.id}`, { method: "PATCH", body: { status: s } })).team);
     }, `Status updated.`);
 
-  const deleteTeam = (t: AdminTeam) =>
-    run(async () => {
-      if (!window.confirm(`Delete ${t.code} ${t.name} and all its members permanently? (Use "withdrawn" to keep records.)`)) return;
-      await api(`admin/teams/${t.id}`, { method: "DELETE" });
-      setTeams((all) => all?.filter((x) => x.id !== t.id) || null);
-    }, "Team deleted.");
-
   const deleteMember = (m: AdminMember) =>
     run(async () => {
-      if (!window.confirm(`Remove ${m.name} (${m.email})?`)) return;
+      if (!window.confirm(`Remove ${m.name} (${m.email})?`)) return false;
       replaceTeam((await api<{ team: AdminTeam }>(`admin/members/${m.id}`, { method: "DELETE" })).team);
     }, "Member removed.");
 
@@ -152,6 +146,11 @@ export default function TeamsTab({ can }: { can: Can }) {
                 {t.members.map((m) => <i key={m.id} className={m.payment_status} title={`${m.name}: ${m.payment_status}`} />)}
               </span>
               <span className="ops-small">{t.paid}/{t.members.length} paid</span>
+              {canEdit && (
+                <button className="ops-btn ops-btn--sm ops-btn--danger" onClick={(e) => { e.stopPropagation(); setModal({ kind: "delete", team: t }); }} onKeyDown={(e) => e.stopPropagation()} aria-label={`Delete team ${t.name}`}>
+                  Delete
+                </button>
+              )}
               <span aria-hidden="true">{open.has(t.id) ? "▴" : "▾"}</span>
             </div>
           </div>
@@ -224,7 +223,7 @@ export default function TeamsTab({ can }: { can: Can }) {
                   <option value="waitlist">Waitlist</option>
                   <option value="withdrawn">Withdrawn</option>
                 </select>
-                <button className="ops-btn ops-btn--sm ops-btn--danger" onClick={() => deleteTeam(t)}>Delete team</button></>}
+                <button className="ops-btn ops-btn--sm ops-btn--danger" onClick={() => setModal({ kind: "delete", team: t })}>Delete team</button></>}
               </div>
               )}
             </div>
@@ -238,8 +237,68 @@ export default function TeamsTab({ can }: { can: Can }) {
       {modal?.kind === "editTeam" && <TeamModal team={modal.team} onClose={() => setModal(null)} onSaved={(t) => { setModal(null); if (t) replaceTeam(t); setMsg("Team updated."); }} />}
       {modal?.kind === "addMember" && <MemberModal team={modal.team} onClose={() => setModal(null)} onSaved={(t) => { setModal(null); replaceTeam(t); setMsg("Member added."); }} />}
       {modal?.kind === "editMember" && <MemberModal team={modal.team} member={modal.member} onClose={() => setModal(null)} onSaved={(t) => { setModal(null); replaceTeam(t); setMsg("Member updated."); }} />}
+      {modal?.kind === "delete" && (
+        <DeleteTeamModal
+          team={modal.team}
+          isAdmin={can(null)}
+          onClose={() => setModal(null)}
+          onDeleted={() => {
+            const { id, code, name } = modal.team;
+            setModal(null);
+            setTeams((all) => all?.filter((x) => x.id !== id) || null);
+            setMsg(`${code} ${name} was deleted.`);
+          }}
+        />
+      )}
       {modal?.kind === "record" && <RecordModal member={modal.member} onClose={() => setModal(null)} onSaved={(t) => { setModal(null); replaceTeam(t); setMsg("Payment recorded and verified. Pass emailed."); }} />}
     </>
+  );
+}
+
+function DeleteTeamModal({ team, isAdmin, onClose, onDeleted }: { team: AdminTeam; isAdmin: boolean; onClose: () => void; onDeleted: () => void }) {
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const paid = team.paid > 0;
+
+  const remove = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api(`admin/teams/${team.id}`, { method: "DELETE", body: { confirm } });
+      onDeleted();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Delete this team?" onClose={onClose}>
+      <form className="ops-form" onSubmit={remove}>
+        <p style={{ margin: 0 }}>
+          <b>{team.name}</b> <span className="ops-mono">({team.code})</span> and its {team.members.length} {team.members.length === 1 ? "member" : "members"} will be deleted, with their payments, entry passes and check-ins. They can&apos;t log in any more. <b>This can&apos;t be undone.</b>
+        </p>
+        {team.members.length > 0 && <p className="ops-small">{team.members.map((m) => m.name).join(", ")}</p>}
+        <p className="ops-small">Team dropped out? Close this and set its status to &quot;Withdrawn&quot; instead, so the records are kept.</p>
+        {paid && !isAdmin && <div className="ops-alert ops-alert--warn">This team has verified payments. Only an admin can delete it.</div>}
+        {paid && isAdmin && (
+          <>
+            <div className="ops-alert ops-alert--warn">{team.paid} of {team.members.length} members have a verified payment. Their payment records will be lost.</div>
+            <label className="ops-field">
+              <span>Type {team.code} to confirm</span>
+              <input className="ops-input ops-mono" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} />
+            </label>
+          </>
+        )}
+        {error && <div className="ops-alert ops-alert--error">{error}</div>}
+        <div className="ops-actions" style={{ justifyContent: "flex-end" }}>
+          <button type="button" className="ops-btn" onClick={onClose}>Cancel</button>
+          <button className="ops-btn ops-btn--danger" disabled={busy || (paid && (!isAdmin || confirm.trim().toUpperCase() !== team.code.toUpperCase()))}>{busy ? "Deleting…" : "Delete team"}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
