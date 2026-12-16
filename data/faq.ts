@@ -78,7 +78,7 @@ export const faqs: QA[] = [
   },
   {
     q: "Will food and accommodation be provided?",
-    a: "Yes. Food and accommodation are provided for the shortlisted teams during the hackathon.",
+    a: "Food is provided for the shortlisted teams during the hackathon. Accommodation is arranged on request at an additional cost: tell us in advance by calling or messaging 95970 75831 or 73732 50006.",
     keywords: ["food", "accommodation", "stay", "hostel", "room", "meals", "lunch", "dinner", "sleep", "lodging"],
   },
   {

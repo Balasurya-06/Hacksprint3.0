@@ -30,7 +30,6 @@ from .services import (
     config_public,
     latest_submission,
     member_public,
-    payment_url_for,
     submission_dict,
     submit_payment,
 )
@@ -104,7 +103,7 @@ def _dashboard(member: Member) -> dict:
             "members": [member_public(m, include_contact=member.is_leader or m.id == member.id) for m in teammates],
         },
         "config": config_public(cfg),
-        "payment_url": payment_url_for(member, cfg) if team.status == Team.Status.SHORTLISTED else None,
+        "payment_url": cfg.payment_link if team.status == Team.Status.SHORTLISTED else None,
     }
 
 
@@ -129,7 +128,10 @@ def submit_txn(request):
             raise ApiError("Payment date is not valid.")
         if paid_on > timezone.localdate() or paid_on.year < 2026:
             raise ApiError("Payment date is not valid.")
-    note = clean_text(data.get("note"), "Note", max_len=300, required=False)
+    # What they typed on the college page, so the organisers can find the payment in the college's list.
+    payer = clean_text(data.get("payer_name"), "Name", max_len=80, min_len=2)
+    team_name = clean_text(data.get("team_name"), "Team name", max_len=80, min_len=2)
+    note = f"Name: {payer} · Team: {team_name}"
     sub = submit_payment(member, txn, paid_on, note)
     audit(request, "payment_submitted", member.email, transaction_id=txn, submission=sub.id)
     member.refresh_from_db()

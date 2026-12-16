@@ -698,6 +698,12 @@ def import_receipts(request):
 
 
 # ── Gate check-in (volunteers too) ─────────────────────────────────────
+def _lock_pass(code: str) -> EntryPass | None:
+    # Lock only the pass row. checked_in_by can be empty, and PostgreSQL refuses to lock
+    # the empty side of that join (SQLite doesn't care, so tests alone won't catch it).
+    return EntryPass.objects.select_for_update(of=("self",)).select_related("member", "member__team", "checked_in_by").filter(code=code).first()
+
+
 @api_view(["POST"])
 @staff_required("checkin")
 def checkin(request):
@@ -711,7 +717,7 @@ def checkin(request):
     code = code.rsplit("/", 1)[-1].rsplit("=", 1)[-1].strip()
     commit = data.get("commit") is True
     with transaction.atomic():
-        p = EntryPass.objects.select_for_update().select_related("member", "member__team", "checked_in_by").filter(code=code).first()
+        p = _lock_pass(code)
         if p is None:
             return JsonResponse({"result": "invalid", "message": "No pass with this code. Do not allow entry; send to help desk."})
         m = p.member
@@ -755,10 +761,6 @@ def _config_admin(cfg: SiteConfig) -> dict:
         "team_edits_open_switch": cfg.team_edits_open,
         "checkin_open": cfg.checkin_open,
         "payment_link": cfg.payment_link,
-        "prefill_name_param": cfg.prefill_name_param,
-        "prefill_email_param": cfg.prefill_email_param,
-        "prefill_phone_param": cfg.prefill_phone_param,
-        "prefill_team_param": cfg.prefill_team_param,
         "updated_at": iso(cfg.updated_at),
     }
 
@@ -801,12 +803,6 @@ def config(request):
             if not link.startswith("https://"):
                 raise ApiError("The payment link must start with https://")
             cfg.payment_link = link
-        for p in ("prefill_name_param", "prefill_email_param", "prefill_phone_param", "prefill_team_param"):
-            if p in data:
-                value = clean_text(data.get(p), "Prefill field", max_len=40, required=False)
-                if value and not all(ch.isalnum() or ch in "_-[]." for ch in value):
-                    raise ApiError("Prefill field names may contain only letters, numbers, _ - . [ ]")
-                setattr(cfg, p, value)
         if "payment_deadline" in data:
             cfg.payment_deadline = _parse_when(data["payment_deadline"], "Deadline")
         if "results_at" in data:  # "now" uses the server's clock, not the admin's phone

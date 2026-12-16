@@ -10,10 +10,6 @@ type Config = {
   checkin_open: boolean;
   fee_inr: number;
   payment_link: string;
-  prefill_name_param: string;
-  prefill_email_param: string;
-  prefill_phone_param: string;
-  prefill_team_param: string;
   payment_deadline: string | null;
   deadline_passed: boolean;
   announcement: string;
@@ -43,10 +39,6 @@ export default function SettingsTab() {
       checkin_open: c.checkin_open,
       fee_inr: c.fee_inr,
       payment_link: c.payment_link,
-      prefill_name_param: c.prefill_name_param,
-      prefill_email_param: c.prefill_email_param,
-      prefill_phone_param: c.prefill_phone_param,
-      prefill_team_param: c.prefill_team_param,
       payment_deadline: toLocalInput(c.payment_deadline),
       announcement: c.announcement,
     });
@@ -91,20 +83,6 @@ export default function SettingsTab() {
     </label>
   );
 
-  const sample = (() => {
-    try {
-      const u = new URL(String(form.payment_link));
-      const add = (k: unknown, v: string) => k && u.searchParams.set(String(k), v);
-      add(form.prefill_name_param, "Arun Kumar");
-      add(form.prefill_email_param, "arun@example.com");
-      add(form.prefill_phone_param, "9876543210");
-      add(form.prefill_team_param, "HS3-T001 Demo Team");
-      return u.toString();
-    } catch {
-      return "";
-    }
-  })();
-
   return (
     <form onSubmit={save}>
       {msg && <Notice kind="ok" onClose={() => setMsg("")}>{msg}</Notice>}
@@ -130,20 +108,11 @@ export default function SettingsTab() {
           <h2 className="ops-h2">College payment link</h2>
           {text("payment_link", "Payment page URL (https)", { type: "url", required: true })}
           <p className="ops-small">
-            Use the full <code className="ops-mono">pages.razorpay.com/…</code> address if the short rzp.io link loses the prefilled details on redirect. Open the short link once in a browser and copy the final address.
+            Participants see exactly this address as the only official entry-fee link. They open it, fill in their details and pay there, then submit their payment ID, name and team name.
           </p>
-          <div className="ops-row">
-            {text("prefill_name_param", "Name field")}
-            {text("prefill_email_param", "Email field")}
-            {text("prefill_phone_param", "Phone field")}
-            {text("prefill_team_param", "Team field (optional)")}
-          </div>
-          <p className="ops-small">
-            These are the field names on the payment page that we fill in. Leave one blank to skip it. Test with the link below: the details should appear already filled.
-          </p>
-          {sample && (
-            <a className="ops-btn ops-btn--sm" href={sample} target="_blank" rel="noopener noreferrer">
-              Test prefilled link ↗
+          {cfg.payment_link && (
+            <a className="ops-btn ops-btn--sm" href={cfg.payment_link} target="_blank" rel="noopener noreferrer">
+              Open the saved link ↗
             </a>
           )}
         </div>

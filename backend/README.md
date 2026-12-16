@@ -20,7 +20,7 @@ that doesn't carry `PROXY_SHARED_SECRET`, so the backend can't be called around 
 |---|---|---|
 | `/#results` | Public | Countdown to the time the admin set, then every team's result appears at once |
 | `/results` | Public | Shortlisted teams + waitlist (names and codes only, no contact details) |
-| `/portal` | Participants | Email + common password login, prefilled payment link, submit transaction ID, status, team edits (lead), entry pass |
+| `/portal` | Participants | Email + common password login, official college payment link, submit payment ID + name + team, status, team edits (lead), entry pass |
 | `/admin` | Admin / coordinators | Overview, payment verification, college payment list, teams, medical notes, gate check-in, coordinators, settings, activity log |
 
 **Who can log in to `/portal`:** any member of a team with status *shortlisted*, as soon as the admin
@@ -95,14 +95,14 @@ the same `EMAIL_*` variables.
 ## Go-live checklist
 
 - [ ] Ask the college accounts office for a **daily payment report** (CSV/Excel) with payment ID, amount, status, email, phone.
-- [ ] Open the rzp.io link in a browser and copy the final `pages.razorpay.com/...` address. Paste it in **Settings → Payment link**. Press **Test prefilled link** and check name/email/phone appear filled. If they don't, set the field names the page uses (or clear them; participants can copy their details from the portal).
+- [ ] Paste the college's Razorpay link in **Settings → Payment link** and open it once to check it. Participants see exactly this address as the only official link.
 - [ ] **Teams & members → ⬇ Excel template**. Fill one row per team (Team Name, College, Track, Team Status, Lead Name/Email/Phone, Member 2–5 Name/Email/Phone), then **Import → Check file → Import**.
 - [ ] Set **payment deadline** and an announcement, switch on **Accept payments**, then **Overview → Publish results**.
 - [ ] Add coordinators (e.g. "Payment verifier" preset = payments + receipts) under **Coordinators**.
 - [ ] Do one real ₹300 payment yourselves end to end before announcing.
 - [ ] **Overview → Email invitations**, then post the `/results` link on WhatsApp / Instagram / communities.
 - [ ] Every day: upload the college report → **Verify payments** → verify exact matches, reject what isn't there after 24 h.
-- [ ] Event day: switch on **Open gate check-in**, volunteers log in on phones at `/admin` → Gate check-in (Chrome on Android scans QR codes).
+- [ ] Event day: switch on **Open gate check-in**, volunteers log in on phones at `/admin` → Gate check-in (works on iPhone and Android).
 - [ ] Take a database backup (your Postgres provider's snapshot) every evening and before the event.
 
 ## Security summary

@@ -1,7 +1,7 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { api, errorText } from "@/lib/api";
+import { api, ApiError, errorText } from "@/lib/api";
 import { createQrReader, readQrFromPhoto } from "@/lib/qr";
 
 type Verdict = {
@@ -66,23 +66,35 @@ export default function CheckinTab({ isAdmin }: { isAdmin: boolean }) {
     }
   };
 
+  const lastRef = useRef<{ raw: string; commit: boolean } | null>(null);
   const lookup = useCallback(async (raw: string, commit = false) => {
     const value = raw.trim();
     if (!value) return;
     pausedRef.current = true;
     setBusy(true);
     setError("");
+    lastRef.current = { raw: value, commit };
+    const send = () => api<Verdict>("admin/checkin", { body: { code: value, commit } });
     try {
-      const v = await api<Verdict>("admin/checkin", { body: { code: value, commit } });
+      // Venue networks drop out: a look-up changes nothing, so quietly try it once more.
+      const v = await send().catch((e) => {
+        if (!commit && e instanceof ApiError && (e.status === 0 || e.status >= 500)) return send();
+        throw e;
+      });
       setVerdict(v);
       setCode(v.code || value);
       navigator.vibrate?.(v.result === "valid" || v.result === "checked_in" ? 80 : [200, 100, 200]);
     } catch (e) {
+      setVerdict(null);
       setError(errorText(e));
     } finally {
       setBusy(false);
     }
   }, []);
+
+  const retry = () => {
+    if (lastRef.current) lookup(lastRef.current.raw, lastRef.current.commit);
+  };
 
   // On a phone the result (or error) sits below the camera: bring it into view once it's drawn.
   useEffect(() => {
@@ -96,6 +108,7 @@ export default function CheckinTab({ isAdmin }: { isAdmin: boolean }) {
       return;
     }
     setCamera("starting");
+    lastRef.current = null;
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false });
       if (!mountedRef.current) {
@@ -152,6 +165,7 @@ export default function CheckinTab({ isAdmin }: { isAdmin: boolean }) {
     const input = e.target;
     const file = input.files?.[0];
     if (!file) return;
+    lastRef.current = null;
     setError("");
     setVerdict(null);
     setBusy(true);
@@ -216,7 +230,12 @@ export default function CheckinTab({ isAdmin }: { isAdmin: boolean }) {
         {error && <div className="ops-alert ops-alert--error" style={{ marginBottom: 12 }}>{error}</div>}
         {!verdict ? (
           <div className="ops-empty">
-            {busy ? "Checking…" : error ? <button className="ops-btn" onClick={next}>Scan again</button> : "Waiting for a scan…"}
+            {busy ? "Checking…" : error ? (
+              <div className="ops-actions" style={{ justifyContent: "center" }}>
+                <button className="ops-btn ops-btn--primary" onClick={retry}>Try again</button>
+                <button className="ops-btn" onClick={next}>Scan again</button>
+              </div>
+            ) : "Waiting for a scan…"}
           </div>
         ) : (
           <div className="ops-form">

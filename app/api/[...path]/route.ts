@@ -75,7 +75,11 @@ async function forward(req: NextRequest, ctx: { params: Promise<{ path: string[]
     if (!DROP_RESPONSE_HEADERS.has(key.toLowerCase())) out.set(key, value);
   });
   for (const cookie of upstream.headers.getSetCookie()) out.append("set-cookie", cookie);
-  out.set("Cache-Control", "no-store, private");
+  // The public results list is the same for everyone and the whole crowd asks at the same second,
+  // so the CDN may answer for a moment. Everything else is personal: never cached.
+  const shared = req.method === "GET" && path.join("/") === "results" && upstream.ok && !out.has("set-cookie");
+  if (shared) out.delete("vary");
+  out.set("Cache-Control", shared ? "public, max-age=0, s-maxage=3" : "no-store, private");
 
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }

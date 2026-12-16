@@ -50,9 +50,8 @@ export default function AdminConsole() {
   }, []);
 
   useEffect(() => {
-    initSession()
-      .catch(() => undefined)
-      .finally(loadMe);
+    initSession().catch(() => undefined);
+    Promise.resolve().then(loadMe);
   }, [loadMe]);
 
   const can: Can = useCallback(

@@ -29,7 +29,7 @@ function MatchCell({ row, fee }: { row: PaymentRow; fee: number }) {
 }
 
 const searchText = (r: PaymentRow) =>
-  `${r.transaction_id} ${r.member.name} ${r.member.email} ${r.member.phone} ${r.team.code} ${r.team.name}`.toLowerCase();
+  `${r.transaction_id} ${r.payer_note} ${r.member.name} ${r.member.email} ${r.member.phone} ${r.team.code} ${r.team.name}`.toLowerCase();
 
 export default function PaymentsTab({ can }: { can: Can }) {
   const [rows, setRows] = useState<PaymentRow[] | null>(null);
@@ -181,6 +181,7 @@ export default function PaymentsTab({ can }: { can: Can }) {
                   </td>
                   <td data-label="Transaction ID">
                     <span className="ops-mono" style={{ userSelect: "all" }}>{r.transaction_id}</span>
+                    {r.payer_note && <div className="ops-small">{r.payer_note}</div>}
                     {r.paid_on && <div className="ops-small">Paid on {formatDate(r.paid_on, false)}</div>}
                     {r.recorded_by_admin && <div className="ops-small">Recorded by organiser</div>}
                   </td>

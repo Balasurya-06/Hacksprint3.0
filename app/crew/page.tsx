@@ -147,7 +147,6 @@ export default function CrewPage() {
                         fill
                         sizes="(max-width: 900px) 50vw, 20vw"
                         style={{ objectFit: "cover", objectPosition: "center top" }}
-                        priority={isCaptain}
                       />
                     </div>
                     <div className="s5-wash" aria-hidden="true" />

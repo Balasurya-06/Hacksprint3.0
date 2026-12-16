@@ -13,6 +13,7 @@ from .models import CollegeReceipt, EntryPass, Member, PaymentSubmission, SiteCo
 
 PASSWORD = "common-test-pass"
 ADMIN_PASSWORD = "Adm#in!te$t@4X"
+PAYER = {"payer_name": "Arun K", "team_name": "Viagra Coders"}
 SECRET = "test-proxy-secret-0123456789-abcdefghijklmnop"
 H = {"HTTP_X_HS_PROXY_SECRET": SECRET}
 
@@ -104,12 +105,11 @@ class LoginTests(Base):
             self.assertEqual(self.post(self.c(), "/api/auth/login", {"email": "arun@example.com", "password": ""}).status_code, 400)
             self.assertEqual(self.post(self.c(), "/api/auth/login", {"email": "arun@example.com", "password": PASSWORD}).status_code, 400)
 
-    def test_dashboard_and_prefilled_payment_link(self):
+    def test_dashboard_shows_the_one_official_payment_link(self):
         client = self.login_member("arun@example.com")
         data = client.get("/api/me").json()
         self.assertEqual(data["me"]["name"], "Arun Kumar")
-        self.assertIn("email=arun%40example.com", data["payment_url"])
-        self.assertIn("name=Arun+Kumar", data["payment_url"])
+        self.assertEqual(data["payment_url"], SiteConfig.load().payment_link)
 
     def test_member_does_not_see_teammate_contacts(self):
         client = self.login_member("bala@example.com")
@@ -124,14 +124,14 @@ class LoginTests(Base):
 class PaymentFlowTests(Base):
     def test_full_flow_submit_verify_pass_checkin(self):
         arun = self.login_member("arun@example.com")
-        r = self.post(arun, "/api/me/payment", {"transaction_id": "pay_ABCDEF12345678"})
+        r = self.post(arun, "/api/me/payment", {**PAYER, "transaction_id": "pay_ABCDEF12345678"})
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r.json()["me"]["payment_status"], "pending")
         self.assertEqual(arun.get("/api/me/pass").status_code, 403)
         # Same txn by someone else is refused, and a second claim by Arun too.
         bala = self.login_member("bala@example.com")
-        self.assertEqual(self.post(bala, "/api/me/payment", {"transaction_id": "pay_ABCDEF12345678"}).status_code, 409)
-        self.assertEqual(self.post(arun, "/api/me/payment", {"transaction_id": "pay_ZZZZZZ12345678"}).status_code, 409)
+        self.assertEqual(self.post(bala, "/api/me/payment", {**PAYER, "transaction_id": "pay_ABCDEF12345678"}).status_code, 409)
+        self.assertEqual(self.post(arun, "/api/me/payment", {**PAYER, "transaction_id": "pay_ZZZZZZ12345678"}).status_code, 409)
 
         admin = self.login_staff()
         sub = PaymentSubmission.objects.get(member=self.lead)
@@ -157,12 +157,12 @@ class PaymentFlowTests(Base):
 
     def test_reject_then_resubmit(self):
         arun = self.login_member("arun@example.com")
-        self.post(arun, "/api/me/payment", {"transaction_id": "pay_WRONG1234567"})
+        self.post(arun, "/api/me/payment", {**PAYER, "transaction_id": "pay_WRONG1234567"})
         admin = self.login_staff()
         sub = PaymentSubmission.objects.get(member=self.lead)
         self.assertEqual(self.post(admin, f"/api/admin/payments/{sub.id}/reject", {"reason": "Not in college list"}).status_code, 200)
         self.assertEqual(Member.objects.get(pk=self.lead.pk).payment_status, "rejected")
-        r = self.post(arun, "/api/me/payment", {"transaction_id": "pay_RIGHT1234567"})
+        r = self.post(arun, "/api/me/payment", {**PAYER, "transaction_id": "pay_RIGHT1234567"})
         self.assertEqual(r.status_code, 200)
 
     def test_payments_closed(self):
@@ -170,17 +170,17 @@ class PaymentFlowTests(Base):
         cfg.payments_open = False
         cfg.save()
         arun = self.login_member("arun@example.com")
-        self.assertEqual(self.post(arun, "/api/me/payment", {"transaction_id": "pay_ABCDEF12345678"}).status_code, 403)
+        self.assertEqual(self.post(arun, "/api/me/payment", {**PAYER, "transaction_id": "pay_ABCDEF12345678"}).status_code, 403)
 
     def test_bad_txn_format(self):
         arun = self.login_member("arun@example.com")
-        self.assertEqual(self.post(arun, "/api/me/payment", {"transaction_id": "<script>"}).status_code, 400)
+        self.assertEqual(self.post(arun, "/api/me/payment", {**PAYER, "transaction_id": "<script>"}).status_code, 400)
 
     def test_receipt_import_and_bulk_verify(self):
         arun = self.login_member("arun@example.com")
-        self.post(arun, "/api/me/payment", {"transaction_id": "pay_GOOD12345678"})
+        self.post(arun, "/api/me/payment", {**PAYER, "transaction_id": "pay_GOOD12345678"})
         bala = self.login_member("bala@example.com")
-        self.post(bala, "/api/me/payment", {"transaction_id": "pay_UNKNOWN12345"})
+        self.post(bala, "/api/me/payment", {**PAYER, "transaction_id": "pay_UNKNOWN12345"})
         admin = self.login_staff()
         csv_bytes = b"Report title\n\nPayment ID,Amount,Status,Email,Contact\npay_GOOD12345678,300.00,captured,arun@example.com,+919876543210\npay_OTHER1234567,300,captured,x@example.com,999\n"
         r = admin.post("/api/admin/receipts/import", {"file": SimpleUploadedFile("college.csv", csv_bytes, "text/csv")})
@@ -213,7 +213,7 @@ class TeamEditTests(Base):
 
     def test_paid_member_locked_and_team_size_cap(self):
         bala = self.login_member("bala@example.com")
-        self.post(bala, "/api/me/payment", {"transaction_id": "pay_BALA12345678"})
+        self.post(bala, "/api/me/payment", {**PAYER, "transaction_id": "pay_BALA12345678"})
         arun = self.login_member("arun@example.com")
         self.assertEqual(self.post(arun, f"/api/me/team/members/{self.m2.id}", method="delete").status_code, 409)
         for i in range(3):
@@ -299,7 +299,7 @@ class CoordinatorAndRulesTests(Base):
 
     def test_payment_only_coordinator(self):
         arun = self.login_member("arun@example.com")
-        self.post(arun, "/api/me/payment", {"transaction_id": "pay_COORD1234567"})
+        self.post(arun, "/api/me/payment", {**PAYER, "transaction_id": "pay_COORD1234567"})
         admin, coord = self.make_coordinator(["payments"])
         me = coord.get("/api/admin/me").json()["user"]
         self.assertEqual(me["role"], "coordinator")

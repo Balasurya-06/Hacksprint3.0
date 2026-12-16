@@ -24,7 +24,7 @@ class SiteConfig(models.Model):
     checkin_open = models.BooleanField(default=False)
     fee_inr = models.PositiveIntegerField(default=300)
     payment_link = models.URLField(max_length=500, default="https://rzp.io/rzp/XYRaPKRo")
-    # Query-parameter names the payment page uses for prefill. Blank = don't send.
+    # No longer used (participants fill in the college page themselves); kept so no data is dropped.
     prefill_name_param = models.CharField(max_length=40, blank=True, default="name")
     prefill_email_param = models.CharField(max_length=40, blank=True, default="email")
     prefill_phone_param = models.CharField(max_length=40, blank=True, default="phone")

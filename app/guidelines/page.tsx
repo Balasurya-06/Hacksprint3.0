@@ -127,7 +127,7 @@ const sections: GuidelineSection[] = [
       { text: "Participants are responsible for their personal belongings." },
       { text: "Any damage to institutional or event property caused intentionally or through negligence may result in appropriate action." },
       { text: "Participants must follow all safety and security instructions issued by the institution and organizing team." },
-      { text: "Food, refreshments, accommodation, and other facilities will be provided or arranged as communicated by the organizers." },
+      { text: "Food, refreshments, and other facilities will be provided as communicated by the organizers. Accommodation is arranged only on advance request, at an additional cost." },
       { text: "Smoking, alcohol consumption, illegal substances, and prohibited activities are strictly forbidden within the event premises." },
     ],
   },

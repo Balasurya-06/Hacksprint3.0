@@ -47,8 +47,8 @@ export default function ResultsBoard() {
               <li>
                 Open the <Link className="ops-link" href="/portal">participant portal</Link> and log in with the email you registered with and the participant password from your invitation email.
               </li>
-              <li>Pay your entry fee of ₹{data.config.fee_inr} through the official college payment link in the portal. Your details are filled in for you.</li>
-              <li>Paste your transaction ID back into the portal.</li>
+              <li>Pay your entry fee of ₹{data.config.fee_inr} through the college&apos;s official Razorpay link in the portal. Don&apos;t pay through any other link.</li>
+              <li>Submit your payment ID, name and team name in the portal.</li>
               <li>Once the organisers match it with the college&apos;s payment records, your personal entry pass unlocks.</li>
             </ol>
             {data.config.payment_deadline && (

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, errorText, formatDate, initSession } from "@/lib/api";
+import { OFFICIAL_CONTACTS, showPhone, whatsappLink } from "@/lib/contacts";
 import EntryPass, { type PassData } from "./EntryPass";
 import Icon, { Brand, MenuButton } from "@/components/ops/Icon";
 
@@ -53,7 +54,7 @@ function Badge({ status }: { status: PayStatus }) {
   return <span className={`ops-badge ops-badge--${status}`}>{STATUS_LABEL[status]}</span>;
 }
 
-type TabId = "overview" | "payment" | "team" | "checklist" | "medical" | "help";
+type TabId = "overview" | "payment" | "team" | "stay" | "checklist" | "medical" | "help";
 
 export default function ParticipantPortal() {
   const [stage, setStage] = useState<"loading" | "login" | "dash">("loading");
@@ -79,9 +80,9 @@ export default function ParticipantPortal() {
   }, []);
 
   useEffect(() => {
-    initSession()
-      .catch(() => undefined)
-      .finally(() => loadDashboard());
+    // Side by side: the dashboard doesn't need the session call to finish first.
+    initSession().catch(() => undefined);
+    Promise.resolve().then(loadDashboard);
   }, [loadDashboard]);
 
   // Pick up a verification that happened while the tab was in the background.
@@ -145,12 +146,13 @@ function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDa
       id: "payment",
       label: verified ? "Entry pass" : "Pay entry fee",
       title: verified ? "Your entry pass" : "Pay your entry fee",
-      hint: verified ? "Show this QR at the gate with your college ID" : "Pay on the college page, then submit your transaction ID",
+      hint: verified ? "Show this QR at the gate with your college ID" : "Pay on the college's Razorpay link, then submit your payment ID",
       icon: verified ? "ticket" : "rupee",
       group: "Final round",
       flag: needsAction ? "!" : undefined,
     },
     { id: "team", label: "My team", title: "Your team", hint: `${team.code} · ${team.paid} of ${team.size} members paid`, icon: "users", group: "Final round" },
+    { id: "stay", label: "Accommodation", title: "Accommodation", hint: "Need a place to stay? Tell us in advance", icon: "home", group: "Event day" },
     { id: "checklist", label: "Before you come", title: "Before you come", hint: "What to bring to the final round at KAHE", icon: "list", group: "Event day" },
     { id: "medical", label: "Medical & needs", title: "Medical & special needs", hint: "Private: only the organisers' medical desk sees this", icon: "heart", group: "Event day" },
     { id: "help", label: "Help & contact", title: "Help & contact", hint: "Reach the organisers", icon: "phone", group: "Support" },
@@ -222,7 +224,12 @@ function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDa
           {active.id === "checklist" && (
             <div style={{ maxWidth: 860 }}>
               <ChecklistCard />
-              <AccommodationCard />
+            </div>
+          )}
+          {active.id === "stay" && (
+            <div style={{ maxWidth: 860 }}>
+              <AccommodationCard dash={dash} />
+              <SafePaymentCard />
             </div>
           )}
           {active.id === "medical" && (
@@ -318,8 +325,8 @@ function progressSteps(dash: Dashboard) {
   const status = me.payment_status;
   return [
     { label: "Logged in", done: true },
-    { label: `Pay ₹${config.fee_inr} on the official college payment page`, done: status === "pending" || status === "verified" },
-    { label: "Submit your transaction ID here", done: status === "pending" || status === "verified" },
+    { label: `Pay ₹${config.fee_inr} on the college's official Razorpay link`, done: status === "pending" || status === "verified" },
+    { label: "Submit your payment ID, name and team name here", done: status === "pending" || status === "verified" },
     { label: "Organisers match it with the college's payment records", done: status === "verified" },
     { label: "Download your personal entry pass", done: me.pass_ready },
   ];
@@ -390,6 +397,9 @@ function OverviewView({ dash, go }: { dash: Dashboard; go: (t: TabId) => void })
             <button className="ops-btn" onClick={() => go("team")}>
               <Icon name="users" /> My team
             </button>
+            <button className="ops-btn" onClick={() => go("stay")}>
+              <Icon name="home" /> Accommodation
+            </button>
           </div>
         </div>
         <div className="ops-kpis">
@@ -420,11 +430,11 @@ function OverviewView({ dash, go }: { dash: Dashboard; go: (t: TabId) => void })
         </div>
       )}
       <RuleNotice />
+      <AccommodationCard dash={dash} />
 
       <div className="ops-dash">
         <div>
           <ProgressCard dash={dash} />
-          <AccommodationCard />
         </div>
         <div>
           <div className="ops-card">
@@ -498,6 +508,7 @@ function PaymentView({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboar
           </div>
         </div>
         <div>
+          <SafePaymentCard />
           <ProgressCard dash={dash} />
         </div>
       </div>
@@ -505,21 +516,80 @@ function PaymentView({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboar
   );
 }
 
-function AccommodationCard() {
+/* Call + WhatsApp for every official number. */
+function OfficialNumbers({ message }: { message: string }) {
   return (
-    <div className="ops-card">
-      <h2 className="ops-h2" style={{ marginBottom: 8 }}>
-        Need accommodation?
+    <ul className="ops-contacts">
+      {OFFICIAL_CONTACTS.map((n) => (
+        <li key={n}>
+          <b className="ops-mono">{showPhone(n)}</b>
+          <span className="ops-actions">
+            <a className="ops-btn ops-btn--sm" href={`tel:+91${n}`}>
+              <Icon name="phone" /> Call
+            </a>
+            <a className="ops-btn ops-btn--sm ops-btn--good" href={whatsappLink(n, message)} target="_blank" rel="noopener noreferrer">
+              WhatsApp
+            </a>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AccommodationCard({ dash }: { dash: Dashboard }) {
+  const { me, team } = dash;
+  return (
+    <div className="ops-card ops-card--stay" style={{ marginBottom: 18 }}>
+      <h2 className="ops-h2">
+        <Icon name="home" /> Need accommodation?
       </h2>
-      <p className="ops-muted">For accommodation during the final round, contact:</p>
-      <div className="ops-actions" style={{ marginTop: 14 }}>
-        <a className="ops-btn" href="tel:+919597075831">
-          <Icon name="phone" /> +91 95970 75831
-        </a>
-        <a className="ops-btn" href="tel:+917373250006">
-          <Icon name="phone" /> +91 73732 50006
-        </a>
-      </div>
+      <p style={{ margin: "8px 0 0" }}>
+        <b>Tell us before you come.</b> Accommodation is arranged only for those who ask in advance, and it has an <b>additional cost</b>: it is not part of the ₹{dash.config.fee_inr} entry fee.
+      </p>
+      <ol className="ops-steps" style={{ margin: "14px 0" }}>
+        <li>Call or WhatsApp one of the official numbers below.</li>
+        <li>We confirm your stay and the cost, and send you the college&apos;s Razorpay link for it from that same number.</li>
+        <li>Pay only through that link. If any other number sends you an accommodation link, don&apos;t pay: we are not responsible for it.</li>
+      </ol>
+      <OfficialNumbers message={`Hi, I need accommodation for the HackSprint 3.0 final round. Name: ${me.name}. Team: ${team.code} ${team.name}.`} />
+    </div>
+  );
+}
+
+function SafePaymentCard() {
+  return (
+    <div className="ops-card ops-card--safe">
+      <h2 className="ops-h2" style={{ marginBottom: 10 }}>
+        <Icon name="shield" /> Beware of payment scams
+      </h2>
+      <ul className="ops-rules">
+        <li>
+          <Icon name="check" />
+          <span>
+            <b>There is only one entry-fee link:</b> our college&apos;s official Razorpay link, shown on the payment page of this dashboard.
+          </span>
+        </li>
+        <li>
+          <Icon name="alert" />
+          <span>
+            <b>Don&apos;t pay through any other link,</b> QR code, UPI ID or number, even if it comes from a WhatsApp group or someone who says they are an organiser.
+          </span>
+        </li>
+        <li>
+          <Icon name="home" />
+          <span>
+            <b>Accommodation is the only separate payment.</b> Its Razorpay link comes only from the official numbers below, after you ask for it.
+          </span>
+        </li>
+      </ul>
+      <p style={{ margin: "16px 0 8px" }}>
+        <b>Official event coordinator numbers.</b> Don&apos;t trust any other number. If someone else asks you for money or sends a payment link, tell us right away:
+      </p>
+      <OfficialNumbers message="Hi, I want to report a suspicious payment message about HackSprint 3.0." />
+      <p className="ops-alert ops-alert--error" style={{ margin: "14px 0 0" }}>
+        The organisers are not responsible for money paid through any other link or to any other number, or for any loss from such scams.
+      </p>
     </div>
   );
 }
@@ -534,16 +604,14 @@ function HelpCard({ teamCode }: { teamCode: string }) {
         <p className="ops-muted">
           Always mention your team code <b className="ops-mono">{teamCode}</b> so we can find you quickly.
         </p>
-        <div className="ops-actions" style={{ marginTop: 14 }}>
-          <a className="ops-btn ops-btn--primary" href="tel:+919597075831">
-            <Icon name="phone" /> +91 95970 75831
-          </a>
-          <a className="ops-btn" href="mailto:hacksprint.official@gmail.com">
-            Email us
-          </a>
+        <div style={{ margin: "14px 0" }}>
+          <OfficialNumbers message={`Hi, I have a question about HackSprint 3.0. Team: ${teamCode}.`} />
         </div>
+        <a className="ops-btn" href="mailto:hacksprint.official@gmail.com">
+          Email us
+        </a>
       </div>
-      <AccommodationCard />
+      <SafePaymentCard />
       <div className="ops-card">
         <h2 className="ops-h2" style={{ marginBottom: 10 }}>
           Common questions
@@ -658,35 +726,12 @@ function MedicalCard({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboar
   );
 }
 
-function CopyRow({ label, value }: { label: string; value: string }) {
-  const [done, setDone] = useState(false);
-  if (!value) return null;
-  return (
-    <div className="ops-field">
-      <span>{label}</span>
-      <div className="ops-copy">
-        <code>{value}</code>
-        <button
-          type="button"
-          className="ops-btn ops-btn--sm"
-          onClick={() => {
-            navigator.clipboard?.writeText(value).then(() => {
-              setDone(true);
-              setTimeout(() => setDone(false), 1500);
-            });
-          }}
-        >
-          {done ? "Copied ✓" : "Copy"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboard) => void }) {
   const { me, team, config, payment_url } = dash;
   const sub = me.submission;
   const [txn, setTxn] = useState("");
+  const [payer, setPayer] = useState(me.name);
+  const [teamName, setTeamName] = useState(team.name);
   const [paidOn, setPaidOn] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -698,7 +743,7 @@ function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboa
   if (me.payment_status === "pending" && sub) {
     return (
       <div className="ops-form">
-        <div className="ops-alert">We&apos;ve got your transaction ID. The organisers are matching it with the college&apos;s payment records. You&apos;ll get an email as soon as your pass is ready. This usually takes less than a day.</div>
+        <div className="ops-alert">We&apos;ve got your payment ID. The organisers are matching it with the college&apos;s payment records. You&apos;ll get an email as soon as your pass is ready. This usually takes less than a day.</div>
         <dl className="ops-kv">
           <dt>Transaction</dt>
           <dd className="ops-mono">{sub.transaction_id}</dd>
@@ -725,7 +770,7 @@ function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboa
     setBusy(true);
     setError("");
     try {
-      const d = await api<Dashboard>("me/payment", { body: { transaction_id: txn.trim(), paid_on: paidOn || null } });
+      const d = await api<Dashboard>("me/payment", { body: { transaction_id: txn.trim(), payer_name: payer.trim(), team_name: teamName.trim(), paid_on: paidOn || null } });
       setDash(d);
     } catch (err) {
       setError(errorText(err));
@@ -742,13 +787,14 @@ function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboa
         </div>
       )}
 
-      <p className="ops-muted">
-        Each member pays <b>₹{config.fee_inr}</b> for themselves on the official KAHE (DigiCampus / Razorpay) payment page. Your details are filled in automatically. If a field is empty, copy it from here:
+      <p style={{ margin: 0 }}>
+        Each member pays <b>₹{config.fee_inr}</b> on our college&apos;s official Razorpay page. Payment doesn&apos;t happen inside this dashboard.
       </p>
-      <CopyRow label="Your name" value={me.name} />
-      <CopyRow label="Email" value={me.email} />
-      <CopyRow label="Phone" value={me.phone} />
-      <CopyRow label="Team code & name" value={`${team.code} ${team.name}`} />
+      <ol className="ops-steps">
+        <li>Open the official link below.</li>
+        <li>Fill in your details on the college page and pay.</li>
+        <li>Come back here and submit your payment ID, name and team name.</li>
+      </ol>
 
       {payment_url && (
         <a
@@ -761,22 +807,36 @@ function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboa
             setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 400);
           }}
         >
-          Pay ₹{config.fee_inr} now ↗
+          Open the official payment link ↗
         </a>
       )}
-      <p className="ops-small">Opens the college payment page in a new tab. Pay only once, for yourself. Keep the success screen open or take a screenshot.</p>
+      {payment_url && (
+        <p className="ops-small">
+          The only official link: <b className="ops-mono" style={{ overflowWrap: "anywhere" }}>{payment_url}</b>. Pay only once, for yourself, and keep a screenshot of the success screen.
+        </p>
+      )}
 
       <form ref={formRef} className="ops-form" onSubmit={submit} style={{ marginTop: 8, paddingTop: 16, borderTop: "1px solid var(--line)" }}>
         <h3 className="ops-h2" style={{ fontSize: "1.15rem" }}>
-          {opened ? "Done paying? " : "Already paid? "}Submit your transaction ID
+          {opened ? "Done paying? " : "Already paid? "}Submit your details
         </h3>
         <label className="ops-field">
-          <span>Transaction / Payment ID</span>
+          <span>Payment ID (from your receipt)</span>
           <input className="ops-input ops-mono" required maxLength={60} value={txn} onChange={(e) => setTxn(e.target.value)} placeholder="pay_XXXXXXXXXXXXXX" autoComplete="off" spellCheck={false} />
         </label>
         <p className="ops-small" style={{ marginTop: -6 }}>
           Find it on the payment success screen or in the receipt email/SMS from Razorpay. It usually starts with <code className="ops-mono">pay_</code>. Don&apos;t enter your bank&apos;s UPI reference number unless the receipt has no other ID.
         </p>
+        <div className="ops-row">
+          <label className="ops-field">
+            <span>Your name (as on the payment)</span>
+            <input className="ops-input" required minLength={2} maxLength={80} autoComplete="name" value={payer} onChange={(e) => setPayer(e.target.value)} />
+          </label>
+          <label className="ops-field">
+            <span>Team name</span>
+            <input className="ops-input" required minLength={2} maxLength={80} value={teamName} onChange={(e) => setTeamName(e.target.value)} />
+          </label>
+        </div>
         <label className="ops-field">
           <span>Payment date (optional)</span>
           <input className="ops-input" type="date" min="2026-01-01" max={today} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
@@ -785,7 +845,7 @@ function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboa
           <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />I paid ₹{config.fee_inr} for myself ({me.name}) and this ID is from my own receipt.
         </label>
         {error && <div className="ops-alert ops-alert--error">{error}</div>}
-        <button className="ops-btn ops-btn--good ops-btn--block" disabled={busy || !confirm || txn.trim().length < 6}>
+        <button className="ops-btn ops-btn--good ops-btn--block" disabled={busy || !confirm || txn.trim().length < 6 || payer.trim().length < 2 || teamName.trim().length < 2}>
           {busy ? "Submitting…" : "Submit for verification"}
         </button>
       </form>

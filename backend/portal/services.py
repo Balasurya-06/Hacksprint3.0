@@ -2,7 +2,6 @@
 
 import hmac
 import logging
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.conf import settings
 from django.core.mail import EmailMessage, get_connection
@@ -63,21 +62,6 @@ def config_public(cfg: SiteConfig) -> dict:
 
 def latest_submission(member: Member) -> PaymentSubmission | None:
     return member.submissions.order_by("-created_at").first()
-
-
-def payment_url_for(member: Member, cfg: SiteConfig) -> str:
-    """The college payment link, with this member's details prefilled where supported."""
-    parts = urlsplit(cfg.payment_link)
-    query = dict(parse_qsl(parts.query, keep_blank_values=True))
-    for param, value in (
-        (cfg.prefill_name_param, member.name),
-        (cfg.prefill_email_param, member.email),
-        (cfg.prefill_phone_param, member.phone),
-        (cfg.prefill_team_param, f"{member.team.code} {member.team.name}"),
-    ):
-        if param and value:
-            query[param] = value
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
 
 
 # ── Results: every team at once ────────────────────────────────────────
@@ -262,8 +246,11 @@ def send_invites(members) -> tuple[int, int]:
             f"1. Go to {settings.SITE_URL}/portal\n"
             f"2. Log in with this email address ({m.email}) and the participant password.\n"
             f"   Password: {settings.HS_PARTICIPANT_PASSWORD}\n"
-            f"3. Click 'Pay Rs. {cfg.fee_inr}', complete the payment, then paste your transaction ID back in the portal.\n"
-            f"4. After we verify it with the college's payment records, your entry pass unlocks.\n\n"
+            f"3. Open the college's official Razorpay link from the payment page there, fill in your details and pay.\n"
+            f"4. Come back and submit your payment ID, your name and your team name.\n"
+            f"5. After we verify it with the college's payment records, your entry pass unlocks.\n\n"
+            f"Pay only through the link inside the portal. We are not responsible for payments made through a link "
+            f"or number shared anywhere else.\n\n"
             f"Please complete it before {deadline}.\n\n— Team HackSprint 3.0"
         )
         messages.append(EmailMessage(f"Shortlisted! Pay your HackSprint 3.0 final-round fee ({m.team.code})", body, settings.DEFAULT_FROM_EMAIL, [m.email]))

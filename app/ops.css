@@ -281,6 +281,12 @@ body:has(.ops-app) .site-main { min-height: 100vh; }
 .ops-rules li { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, 0.025); font-size: 0.88rem; line-height: 1.5; color: var(--text-2); }
 .ops-rules li b { color: var(--bone); }
 .ops-rules .ops-ico { margin-top: 2px; color: var(--red-hot); width: 20px; height: 20px; }
+.ops-card--stay { border: 2px solid #ffd34d; background: linear-gradient(160deg, rgba(255, 211, 77, 0.14), rgba(10, 10, 10, 0.9) 70%); }
+.ops-card--stay .ops-h2 { color: #ffd34d; }
+.ops-card--safe { border: 2px solid var(--red); }
+.ops-contacts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ops-contacts li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: rgba(0, 0, 0, 0.35); }
+.ops-contacts b { color: var(--bone); font-size: 1rem; white-space: nowrap; }
 .ops-alert--rule { display: flex; gap: 12px; align-items: flex-start; border-color: rgba(229, 25, 31, 0.55); background: rgba(229, 25, 31, 0.1); color: #ffd0cc; }
 
 .ops-perm-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
