@@ -128,11 +128,20 @@ type DrawState = {
   logo: HTMLImageElement | null;
 };
 
+/* next/font may rename families, so read the real names from its CSS variables. */
+function passFonts() {
+  const css = getComputedStyle(document.documentElement);
+  const pick = (v: string, fallback: string) => [css.getPropertyValue(v).trim(), fallback].filter(Boolean).join(", ");
+  return {
+    display: pick("--font-anton", "Impact, sans-serif"),
+    mono: pick("--font-jetbrains", "ui-monospace, monospace"),
+    body: pick("--font-inter", "system-ui, sans-serif"),
+    bubble: pick("--font-rammetto", "'Arial Black', sans-serif"),
+  };
+}
+
 function drawPass(ctx: Ctx, s: DrawState) {
-  const display = "Anton, Impact, sans-serif";
-  const mono = "'JetBrains Mono', ui-monospace, monospace";
-  const body = "Inter, system-ui, sans-serif";
-  const bubble = "'Rammetto One', 'Arial Black', sans-serif";
+  const { display, mono, body, bubble } = passFonts();
 
   ctx.save();
   ctx.clearRect(0, 0, PW, PH);
@@ -510,16 +519,29 @@ export default function PassGenerator() {
   const [dragging, setDragging] = useState(false);
   const photoUrl = useRef<string | null>(null);
 
+  /* The card sits far down the home page. Don't fetch its fonts or paint its big canvas
+     until the visitor gets near it, so it can't slow down the first screen. */
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([entry]) => entry.isIntersecting && setNear(true), { rootMargin: "900px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
   /* Client-only setup: logo, fonts, random pass ID. */
   useEffect(() => {
+    if (!near) return;
+    const f = passFonts();
     const img = new Image();
     img.onload = () => setLogo(img);
     img.src = "/3.0.png";
     Promise.all([
-      document.fonts.load("100px Anton"),
-      document.fonts.load("700 28px 'JetBrains Mono'"),
-      document.fonts.load("100px 'Rammetto One'"),
-      document.fonts.load("italic 500 18px Inter"),
+      document.fonts.load(`100px ${f.display}`),
+      document.fonts.load(`700 28px ${f.mono}`),
+      document.fonts.load(`100px ${f.bubble}`),
+      document.fonts.load(`italic 500 18px ${f.body}`),
     ])
       .catch(() => undefined)
       .finally(() => {
@@ -529,12 +551,13 @@ export default function PassGenerator() {
     return () => {
       if (photoUrl.current) URL.revokeObjectURL(photoUrl.current);
     };
-  }, []);
+  }, [near]);
 
   useEffect(() => {
+    if (!near) return;
     const ctx = canvasRef.current?.getContext("2d");
     if (ctx) drawPass(ctx as Ctx, { name, team, passId, photo, logo });
-  }, [name, team, passId, photo, logo, fontsReady]);
+  }, [near, name, team, passId, photo, logo, fontsReady]);
 
   const loadFile = useCallback((file?: File | null) => {
     if (!file || !file.type.startsWith("image/")) return;

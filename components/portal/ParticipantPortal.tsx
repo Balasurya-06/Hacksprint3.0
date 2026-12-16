@@ -4,8 +4,15 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, errorText, formatDate, initSession } from "@/lib/api";
 import { OFFICIAL_CONTACTS, showPhone, whatsappLink } from "@/lib/contacts";
-import EntryPass, { type PassData } from "./EntryPass";
+import dynamic from "next/dynamic";
+import type { PassData } from "./EntryPass";
 import Icon, { Brand, MenuButton } from "@/components/ops/Icon";
+
+/* Downloaded only when opened, so the dashboard itself appears sooner. */
+const loading = () => <div className="ops-spinner" aria-label="Loading" />;
+const EntryPass = dynamic(() => import("./EntryPass"), { loading });
+const StayPanel = dynamic(() => import("./StayPanel"), { loading });
+const AfterEventPanel = dynamic(() => import("./AfterEventPanel"), { loading });
 
 type PayStatus = "unpaid" | "pending" | "verified" | "rejected";
 type Submission = {
@@ -54,7 +61,7 @@ function Badge({ status }: { status: PayStatus }) {
   return <span className={`ops-badge ops-badge--${status}`}>{STATUS_LABEL[status]}</span>;
 }
 
-type TabId = "overview" | "payment" | "team" | "stay" | "checklist" | "medical" | "help";
+type TabId = "overview" | "payment" | "team" | "stay" | "checklist" | "medical" | "certificate" | "help";
 
 export default function ParticipantPortal() {
   const [stage, setStage] = useState<"loading" | "login" | "dash">("loading");
@@ -155,6 +162,7 @@ function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDa
     { id: "stay", label: "Accommodation", title: "Accommodation", hint: "Need a place to stay? Tell us in advance", icon: "home", group: "Event day" },
     { id: "checklist", label: "Before you come", title: "Before you come", hint: "What to bring to the final round at KAHE", icon: "list", group: "Event day" },
     { id: "medical", label: "Medical & needs", title: "Medical & special needs", hint: "Private: only the organisers' medical desk sees this", icon: "heart", group: "Event day" },
+    { id: "certificate", label: "Certificate", title: "Feedback & certificate", hint: "Opens when the event ends", icon: "award", group: "After the event" },
     { id: "help", label: "Help & contact", title: "Help & contact", hint: "Reach the organisers", icon: "phone", group: "Support" },
   ];
   const active = tabs.find((t) => t.id === tab) || tabs[0];
@@ -229,12 +237,18 @@ function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDa
           {active.id === "stay" && (
             <div style={{ maxWidth: 860 }}>
               <AccommodationCard dash={dash} />
+              <StayPanel phone={me.phone} teamSize={team.size} />
               <SafePaymentCard />
             </div>
           )}
           {active.id === "medical" && (
             <div style={{ maxWidth: 860 }}>
               <MedicalCard dash={dash} setDash={setDash} />
+            </div>
+          )}
+          {active.id === "certificate" && (
+            <div style={{ maxWidth: 860 }}>
+              <AfterEventPanel />
             </div>
           )}
           {active.id === "help" && <HelpCard teamCode={team.code} />}
@@ -430,7 +444,7 @@ function OverviewView({ dash, go }: { dash: Dashboard; go: (t: TabId) => void })
         </div>
       )}
       <RuleNotice />
-      <AccommodationCard dash={dash} />
+      <AccommodationCard dash={dash} onRequest={() => go("stay")} />
 
       <div className="ops-dash">
         <div>
@@ -537,7 +551,7 @@ function OfficialNumbers({ message }: { message: string }) {
   );
 }
 
-function AccommodationCard({ dash }: { dash: Dashboard }) {
+function AccommodationCard({ dash, onRequest }: { dash: Dashboard; onRequest?: () => void }) {
   const { me, team } = dash;
   return (
     <div className="ops-card ops-card--stay" style={{ marginBottom: 18 }}>
@@ -548,10 +562,15 @@ function AccommodationCard({ dash }: { dash: Dashboard }) {
         <b>Tell us before you come.</b> Accommodation is arranged only for those who ask in advance, and it has an <b>additional cost</b>: it is not part of the ₹{dash.config.fee_inr} entry fee.
       </p>
       <ol className="ops-steps" style={{ margin: "14px 0" }}>
-        <li>Call or WhatsApp one of the official numbers below.</li>
-        <li>We confirm your stay and the cost, and send you the college&apos;s Razorpay link for it from that same number.</li>
+        <li>Send the accommodation request, or call or WhatsApp an official number.</li>
+        <li>We confirm your stay and the cost, and send you the college&apos;s Razorpay link for it from an official number below.</li>
         <li>Pay only through that link. If any other number sends you an accommodation link, don&apos;t pay: we are not responsible for it.</li>
       </ol>
+      {onRequest && (
+        <button className="ops-btn ops-btn--primary" style={{ marginBottom: 12 }} onClick={onRequest}>
+          <Icon name="home" /> Request accommodation
+        </button>
+      )}
       <OfficialNumbers message={`Hi, I need accommodation for the HackSprint 3.0 final round. Name: ${me.name}. Team: ${team.code} ${team.name}.`} />
     </div>
   );

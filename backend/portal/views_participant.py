@@ -82,6 +82,7 @@ def _dashboard(member: Member) -> dict:
     team = member.team
     teammates = list(team.members.all())
     sub = latest_submission(member)
+    # Only someone verified can have a pass, so everyone else skips that query.
     pass_ready = member.payment_status == Member.PayStatus.VERIFIED and EntryPass.objects.filter(member=member).exists()
     return {
         "me": {

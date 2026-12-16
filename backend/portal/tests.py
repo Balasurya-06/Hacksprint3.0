@@ -1,6 +1,7 @@
 import json
 from datetime import datetime, timedelta, timezone as dt_timezone
 import re
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
@@ -9,7 +10,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from .models import CollegeReceipt, EntryPass, Member, PaymentSubmission, SiteConfig, Team
+from .models import CollegeReceipt, EntryPass, EventConfig, Member, PaymentSubmission, SiteConfig, StayRequest, Team
 
 PASSWORD = "common-test-pass"
 ADMIN_PASSWORD = "Adm#in!te$t@4X"
@@ -440,7 +441,7 @@ class RevealTimeTests(Base):
         data = client.get("/api/results").json()
         self.assertEqual((data["published"], data["shortlisted"], data["waitlist"]), (False, [], []))
         self.assertEqual(datetime.fromisoformat(data["config"]["results_reveal_at"]), at)
-        self.assertFalse(client.get("/api/session").json()["config"]["results_published"])
+        self.assertFalse(client.get("/api/results").json()["config"]["results_published"])
         # Shortlisted members can log in already, and that reveals nothing publicly.
         self.assertEqual(self.login_member("arun@example.com").get("/api/me").status_code, 200)
         # The admin preview still works, for testing.
@@ -481,3 +482,107 @@ class TeamNamesTests(Base):
 
     def test_needs_permission(self):
         self.assertEqual(self.post(self.login_staff("gate1", "another-long-password-123"), "/api/admin/teams/names", {"names": "X Y"}).status_code, 403)
+
+
+class StayTests(Base):
+    BODY = {"men": 1, "women": 1, "nights": 2, "arrive_at": "2027-02-04T20:30", "phone": "9876543210", "note": "Late train"}
+
+    def test_one_request_per_team_arranged_by_staff(self):
+        lead, mate = self.login_member("arun@example.com"), self.login_member("bala@example.com")
+        self.assertIsNone(lead.get("/api/me/stay").json()["stay"])
+        self.assertEqual(self.post(lead, "/api/me/stay", self.BODY).status_code, 200)
+        self.assertEqual(mate.get("/api/me/stay").json()["stay"]["women"], 1)
+        self.assertEqual(self.post(mate, "/api/me/stay", {**self.BODY, "women": 0}).status_code, 200)
+        self.assertEqual(StayRequest.objects.count(), 1)
+        self.assertEqual(self.post(lead, "/api/me/stay", {**self.BODY, "men": 9}).status_code, 400)  # more people than the team has
+        self.assertEqual(self.post(lead, "/api/me/stay", {**self.BODY, "men": 0, "women": 0}).status_code, 400)
+        self.assertEqual(self.login_staff("gate1", "another-long-password-123").get("/api/admin/stay").status_code, 403)
+        admin = self.login_staff()
+        row = admin.get("/api/admin/stay").json()["requests"][0]
+        r = self.post(admin, f"/api/admin/stay/{row['id']}", {"status": "arranged", "reply": "Boys hostel"}, method="patch")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(lead.get("/api/me/stay").json()["stay"]["reply"], "Boys hostel")
+        self.assertEqual(self.post(lead, "/api/me/stay", self.BODY).status_code, 409)  # locked once arranged
+        self.assertEqual(lead.delete("/api/me/stay").status_code, 409)
+
+    def test_cancel(self):
+        lead = self.login_member("arun@example.com")
+        self.post(lead, "/api/me/stay", self.BODY)
+        self.assertIsNone(lead.delete("/api/me/stay").json()["stay"])
+        self.assertEqual(StayRequest.objects.count(), 0)
+
+
+class EventDayTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.entry = EntryPass.objects.create(member=self.lead)
+
+    def check_in(self):
+        self.entry.checked_in_at = timezone.now()
+        self.entry.save()
+
+    def test_one_plate_per_meal(self):
+        admin = self.login_staff()
+        scan = lambda meal: self.post(admin, "/api/admin/meals/scan", {"code": self.entry.code, "meal": meal})
+        self.assertEqual(scan("Day 1 Lunch").json()["result"], "blocked")  # not through the gate yet
+        self.check_in()
+        self.assertEqual(scan("Day 1 Lunch").json()["result"], "served")
+        self.assertEqual(scan("Day 1 Lunch").json()["result"], "already")
+        self.assertEqual(scan("Day 1 Dinner").json()["result"], "served")
+        self.assertEqual(scan("Midnight Feast").status_code, 409)
+        self.assertEqual(admin.get("/api/admin/meals").json()["meals"][0]["served"], 1)
+        self.assertEqual(self.login_staff("gate1", "another-long-password-123").get("/api/admin/meals").status_code, 403)
+        # A served meal can't disappear from the list
+        self.assertEqual(self.post(admin, "/api/admin/event", {"meals": ["Day 1 Dinner"]}, method="patch").status_code, 409)
+        self.assertEqual(self.post(admin, "/api/admin/event", {"meals": ["Day 1 Lunch", "Day 1 Dinner", "Tea"]}, method="patch").status_code, 200)
+
+    def test_certificate_needs_event_checkin_and_feedback(self):
+        me = self.login_member("arun@example.com")
+        self.assertEqual(me.get("/api/me/certificate").status_code, 403)
+        cfg = EventConfig.load()
+        cfg.certificates_open = True
+        cfg.save()
+        self.assertEqual(self.post(me, "/api/me/feedback", {"rating": 5}).status_code, 403)
+        self.check_in()
+        self.assertEqual(me.get("/api/me/certificate").status_code, 403)  # feedback first
+        self.assertEqual(self.post(me, "/api/me/feedback", {"rating": 9}).status_code, 400)
+        self.assertEqual(self.post(me, "/api/me/feedback", {"rating": 5, "liked": "Mentors"}).status_code, 200)
+        cert = me.get("/api/me/certificate").json()
+        self.assertEqual(cert["code"], me.get("/api/me/certificate").json()["code"])
+        self.assertNotEqual(cert["code"], self.entry.code)
+        public = self.c().get(f"/api/certificates/{cert['code']}").json()
+        self.assertEqual(public["name"], "Arun Kumar")
+        self.assertNotIn("email", public)
+        self.assertEqual(self.c().get("/api/certificates/HS3C-NOPE").status_code, 404)
+        self.assertEqual(self.login_staff().get("/api/admin/feedback").json()["average"], 5)
+
+    def test_backup_and_speed_are_admin_only(self):
+        admin, vol = self.login_staff(), self.login_staff("gate1", "another-long-password-123")
+        r = admin.get("/api/admin/backup.json")
+        self.assertIn("arun@example.com", r.content.decode())
+        self.assertNotIn("password", r.content.decode())
+        self.assertIn("database_ms", admin.get("/api/admin/speed").json())
+        for url in ("/api/admin/backup.json", "/api/admin/speed", "/api/admin/event"):
+            self.assertEqual(vol.get(url).status_code, 403)
+
+
+@override_settings(HS_ALERT_EMAILS=["ops@example.com"])
+class AlertTests(Base):
+    def test_crash_emails_once_without_form_data(self):
+        client = Client(raise_request_exception=False, **H)
+        with patch("portal.views_participant.clean_email", side_effect=RuntimeError("secret-detail")):
+            for _ in range(2):
+                self.assertEqual(self.post(client, "/api/auth/login", {"email": "a@b.co", "password": PASSWORD}).status_code, 500)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("/api/auth/login", mail.outbox[0].body)
+        for secret in (PASSWORD, "secret-detail", "a@b.co"):
+            self.assertNotIn(secret, mail.outbox[0].body)
+        self.c().get("/api/me")  # a plain 401 is not an alert
+        self.assertEqual(len(mail.outbox), 1)
+
+
+class SessionTests(Base):
+    def test_session_call_never_touches_the_database(self):
+        with self.assertNumQueries(0):
+            r = self.c().get("/api/session")
+        self.assertIn("hs_csrf", r.cookies)

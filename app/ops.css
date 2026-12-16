@@ -236,7 +236,8 @@ body:has(.ops-shell) .chatbot { display: none; }
 body:has(.ops-app) .site-nav,
 body:has(.ops-app) .contelas-footer,
 body:has(.ops-app) .venue-map,
-body:has(.ops-app) .chatbot { display: none !important; }
+body:has(.ops-app) .chatbot,
+body:has(.ops-app) .sprinty { display: none !important; }
 body:has(.ops-app) .site-main { min-height: 100vh; }
 
 .ops-app { position: relative; z-index: 1; min-height: 100vh; color: var(--text); }
@@ -356,3 +357,22 @@ body:has(.ops-app) .site-main { min-height: 100vh; }
   .ops-stat b { font-size: 1.6rem; overflow-wrap: anywhere; }
   .ops-topbar { padding-top: 12px; padding-bottom: 12px; }
 }
+
+/* Heading icons sit beside their text. */
+.ops-card > .ops-h2:has(> .ops-ico) { display: flex; align-items: center; gap: 10px; }
+
+/* Food counter: one big button per meal. */
+.ops-meals { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.ops-meal { display: grid; gap: 2px; padding: 14px; border: 1px solid var(--line-strong); border-radius: 14px; background: rgba(255, 255, 255, 0.03); color: var(--text); text-align: left; cursor: pointer; }
+.ops-meal span { font-weight: 700; font-size: 0.92rem; }
+.ops-meal b { font-family: var(--font-display); font-weight: 400; font-size: 1.9rem; line-height: 1.1; }
+.ops-meal small { color: var(--text-3); font-size: 0.74rem; }
+.ops-meal.is-on { border-color: var(--red-hot); background: rgba(229, 25, 31, 0.2); box-shadow: inset 0 0 0 1px var(--red-hot); }
+
+/* Feedback rating. */
+.ops-stars { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; border: 0; }
+.ops-stars legend { margin-bottom: 4px; padding: 0; font-size: 0.82rem; font-weight: 700; }
+.ops-stars label { position: relative; display: grid; place-items: center; width: 48px; height: 48px; color: var(--text-3); font-size: 2.2rem; line-height: 1; cursor: pointer; }
+.ops-stars label.is-on { color: #ffd34d; }
+.ops-stars input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.ops-stars label:has(input:focus-visible) { outline: 2px solid var(--red-hot); border-radius: 10px; }

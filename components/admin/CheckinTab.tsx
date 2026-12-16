@@ -1,8 +1,8 @@
 "use client";
 
-import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, errorText } from "@/lib/api";
-import { createQrReader, readQrFromPhoto } from "@/lib/qr";
+import QrScanner from "./QrScanner";
 
 type Verdict = {
   result: "valid" | "checked_in" | "already" | "blocked" | "invalid";
@@ -15,15 +15,6 @@ type Verdict = {
 };
 
 type GateCfg = { config: { checkin_open: boolean } };
-
-/* Why the camera didn't open, and what the coordinator can do about it. */
-function cameraProblem(e: unknown): string {
-  const name = e instanceof DOMException ? e.name : "";
-  if (name === "NotAllowedError") return "Camera access is blocked. Allow the camera for this site in your browser's settings and reload, or take a photo of the QR instead.";
-  if (name === "NotFoundError") return "No camera was found on this device. Type the pass code instead.";
-  if (name === "NotReadableError") return "Another app is using the camera. Close it and try again, or take a photo of the QR instead.";
-  return "The camera couldn't start. Take a photo of the QR instead, or type the pass code.";
-}
 
 const TITLES: Record<Verdict["result"], string> = {
   valid: "Valid pass",
@@ -38,20 +29,10 @@ export default function CheckinTab({ isAdmin }: { isAdmin: boolean }) {
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [camera, setCamera] = useState<"off" | "starting" | "on">("off");
-  const [stream, setStream] = useState<MediaStream | null>(null);
   const [gateOpen, setGateOpen] = useState<boolean | null>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const scanRef = useRef<HTMLDivElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const pausedRef = useRef(false);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (isAdmin) api<GateCfg>("admin/config").then((r) => setGateOpen(r.config.checkin_open)).catch(() => undefined);
@@ -101,79 +82,11 @@ export default function CheckinTab({ isAdmin }: { isAdmin: boolean }) {
     if (verdict || error) resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [verdict, error]);
 
-  const startCamera = async () => {
-    setError("");
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError("This browser can't open the camera. Open the page in Chrome or Safari, or take a photo of the QR instead.");
-      return;
-    }
-    setCamera("starting");
+  const reset = () => {
     lastRef.current = null;
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false });
-      if (!mountedRef.current) {
-        s.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      pausedRef.current = false;
-      setVerdict(null);
-      setStream(s);
-      setCamera("on");
-    } catch (e) {
-      setError(cameraProblem(e));
-      setCamera("off");
-    }
-  };
-
-  const stopCamera = () => {
-    setStream(null);
-    setCamera("off");
-  };
-
-  /* Runs while a stream is open: show it, look for a QR, release the camera at the end. */
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!stream || !video) return;
-    let stopped = false;
-    let timer = 0;
-    video.srcObject = stream;
-    video.play().catch(() => undefined);
-    createQrReader()
-      .then((read) => {
-        const tick = async () => {
-          if (stopped) return;
-          if (!pausedRef.current && video.readyState >= 2) {
-            const value = await read(video, video.videoWidth, video.videoHeight).catch(() => null);
-            if (value && !stopped && !pausedRef.current) await lookup(value);
-          }
-          if (!stopped) timer = window.setTimeout(tick, 200);
-        };
-        tick();
-      })
-      .catch(() => {
-        if (!stopped) setError("The scanner couldn't load. Check your connection and reload the page.");
-      });
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-      video.srcObject = null;
-      stream.getTracks().forEach((t) => t.stop());
-    };
-  }, [stream, lookup]);
-
-  const scanPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
-    const input = e.target;
-    const file = input.files?.[0];
-    if (!file) return;
-    lastRef.current = null;
+    pausedRef.current = false;
     setError("");
     setVerdict(null);
-    setBusy(true);
-    const value = await readQrFromPhoto(file).catch(() => null);
-    input.value = "";
-    setBusy(false);
-    if (value) await lookup(value);
-    else setError("No QR code found in that photo. Hold the phone closer and steady, or type the pass code.");
   };
 
   const next = () => {
@@ -181,7 +94,7 @@ export default function CheckinTab({ isAdmin }: { isAdmin: boolean }) {
     setError("");
     setCode("");
     pausedRef.current = false;
-    videoRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    scanRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
 
   const submit = (e: FormEvent) => {
@@ -203,20 +116,9 @@ export default function CheckinTab({ isAdmin }: { isAdmin: boolean }) {
             <button className="ops-btn ops-btn--sm" onClick={toggleGate}>{gateOpen ? "Close check-in" : "Open check-in for coordinators"}</button>
           </div>
         )}
-        {camera === "on" ? (
-          <>
-            <div className="ops-scan"><video ref={videoRef} playsInline muted /></div>
-            <div className="ops-actions" style={{ justifyContent: "center", marginTop: 12 }}>
-              <button className="ops-btn" onClick={stopCamera}>Stop camera</button>
-            </div>
-          </>
-        ) : (
-          <button className="ops-btn ops-btn--primary ops-btn--block" onClick={startCamera} disabled={camera === "starting"}>{camera === "starting" ? "Opening camera…" : "📷 Start camera scanner"}</button>
-        )}
-        <label className="ops-field" style={{ marginTop: 14 }}>
-          <span>Camera not opening? Take a photo of the QR</span>
-          <input className="ops-input" type="file" accept="image/*" capture="environment" disabled={busy} onChange={scanPhoto} />
-        </label>
+        <div ref={scanRef}>
+          <QrScanner paused={pausedRef} busy={busy} onCode={lookup} onError={setError} onReset={reset} />
+        </div>
         <form className="ops-form" onSubmit={submit} style={{ marginTop: 16 }}>
           <label className="ops-field">
             <span>Or type the pass code</span>

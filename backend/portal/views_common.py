@@ -3,7 +3,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 
 from .models import SiteConfig
 from .security import api_view
-from .services import config_public, results_payload
+from .services import results_payload
 
 
 def csrf_failure(request, reason=""):
@@ -34,8 +34,8 @@ def health(request):
 @api_view(["GET"])
 @ensure_csrf_cookie
 def session_init(request):
-    """Hands the browser its CSRF cookie and the public switches."""
-    return JsonResponse({"config": config_public(SiteConfig.load())})
+    """Hands the browser its CSRF cookie. Deliberately no database work: every visit waits for this."""
+    return JsonResponse({"ok": True})
 
 
 @api_view(["GET"])

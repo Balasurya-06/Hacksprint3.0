@@ -63,7 +63,7 @@ const TOKENS = [
   "λ",
 ];
 const SCRAMBLE = "01<>/{}[]#$%&*+=_ABCDEF0123456789";
-const FONT = '600 10px "JetBrains Mono", ui-monospace, monospace';
+const fontOf = (el: Element) => `600 10px ${getComputedStyle(el).getPropertyValue("--font-mono") || "monospace"}`;
 const POINTER_R = 150;
 const SEG_LIFE = 3.2;
 
@@ -78,6 +78,7 @@ export default function HeroBackdrop() {
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
 
+    const font = fontOf(canvas);
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     /* Lite mode for phones / touch / low-end devices: 1x pixels, ~30fps,
        fewer packets, no per-frame gradients, and a deferred start so the
@@ -473,7 +474,7 @@ export default function HeroBackdrop() {
     }
 
     function drawGlyphs() {
-      ctx!.font = FONT;
+      ctx!.font = font;
       ctx!.textBaseline = "middle";
       ctx!.lineWidth = 1;
       for (const g of glyphs) {

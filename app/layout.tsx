@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Anton, Archivo, Inter, JetBrains_Mono, Permanent_Marker, Rammetto_One } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -22,30 +22,23 @@ const developer = {
   url: "https://balasurya02.vercel.app",
 };
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
-  weight: ["300", "400", "500", "600", "700", "800", "900"],
-});
+const inter = localFont({ src: "./fonts/inter.woff2", variable: "--font-inter", weight: "400 900" });
 
 /* Premium display face for the hero wordmark — Archivo with its width
-   axis, used expanded (wdth 125) at Black weight. */
-const archivo = Archivo({
-  subsets: ["latin"],
-  variable: "--font-archivo",
-  axes: ["wdth"],
-});
+   axis, used expanded (wdth 125) at Black weight.
+   The fonts in ./fonts are the Google originals cut down to the weights,
+   widths and letters this site uses (Archivo: 88 KB → 21 KB). */
+const archivo = localFont({ src: "./fonts/archivo.woff2", variable: "--font-archivo", weight: "700 900", declarations: [{ prop: "font-stretch", value: "112% 125%" }] });
 
 /* Self-hosted via next/font (served from our own domain, preloaded, with
    size-matched fallbacks) instead of a render-blocking Google Fonts
    @import chain in globals.css — that chain was a big part of the slow
-   first load on phones. Family names stay the same ("Anton", ...), so CSS
-   and the pass canvas keep working. */
-const anton = Anton({ subsets: ["latin"], weight: "400", variable: "--font-anton" });
-const jetbrains = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains" });
+   first load on phones. Canvas code reads the family names from these CSS variables. */
+const anton = localFont({ src: "./fonts/anton.woff2", variable: "--font-anton", weight: "400" });
+const jetbrains = localFont({ src: "./fonts/jetbrains.woff2", variable: "--font-jetbrains", weight: "400 800" });
 /* Below-the-fold faces (timeline script, hacker-pass canvas): no preload. */
-const marker = Permanent_Marker({ subsets: ["latin"], weight: "400", variable: "--font-marker", preload: false });
-const rammetto = Rammetto_One({ subsets: ["latin"], weight: "400", variable: "--font-rammetto", preload: false });
+const marker = localFont({ src: "./fonts/marker.woff2", variable: "--font-marker", weight: "400", preload: false });
+const rammetto = localFont({ src: "./fonts/rammetto.woff2", variable: "--font-rammetto", weight: "400", preload: false });
 
 
 export const metadata: Metadata = {
@@ -132,11 +125,6 @@ export const metadata: Metadata = {
     description: siteDescription,
     images: ["/og.png"],
     creator: developer.name,
-  },
-  icons: {
-    icon: "/3.0.png",
-    shortcut: "/3.0.png",
-    apple: "/3.0.png",
   },
   other: {
     designer: developer.name,

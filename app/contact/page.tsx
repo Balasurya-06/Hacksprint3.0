@@ -1,3 +1,5 @@
+import ScamNotice from "@/components/ScamNotice";
+
 const channels = [
   { label: "EMAIL", value: "hacksprint.official@gmail.com", href: "mailto:hacksprint.official@gmail.com", icon: "✉", cmd: "mail" },
   { label: "PHONE", value: "+91 95970 75831 — Bala Surya S (Lead)", href: "tel:+919597075831", icon: "☎", cmd: "call" },
@@ -42,6 +44,7 @@ export default function ContactPage() {
             </a>
           ))}
         </div>
+        <ScamNotice />
       </div>
     </div>
   );

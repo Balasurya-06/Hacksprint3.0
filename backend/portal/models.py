@@ -201,6 +201,86 @@ class EntryPass(models.Model):
     checked_in_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
 
+# ── Event features. Kept in their own tables (not new columns on the ones above), so
+#    login, payments and check-in keep working even while a migration is still pending.
+def default_meals() -> list[str]:
+    return ["Day 1 Lunch", "Day 1 Snacks", "Day 1 Dinner", "Day 2 Breakfast", "Day 2 Lunch", "Day 2 Snacks"]
+
+
+class EventConfig(models.Model):
+    """Single row of event-day settings."""
+
+    meals = models.JSONField(default=default_meals, blank=True)
+    certificates_open = models.BooleanField(default=False)
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls) -> "EventConfig":
+        return cls.objects.get_or_create(pk=1)[0]
+
+
+class StayRequest(models.Model):
+    """One accommodation request per team. Money is handled outside the site, by the official numbers."""
+
+    class Status(models.TextChoices):
+        REQUESTED = "requested", "Requested"
+        ARRANGED = "arranged", "Arranged, payment due"
+        PAID = "paid", "Paid"
+        DECLINED = "declined", "Not possible"
+
+    team = models.OneToOneField(Team, on_delete=models.CASCADE, related_name="stay_request")
+    requested_by = models.ForeignKey(Member, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    men = models.PositiveSmallIntegerField(default=0)
+    women = models.PositiveSmallIntegerField(default=0)
+    nights = models.PositiveSmallIntegerField(default=1)
+    arrive_at = models.DateTimeField()
+    phone = models.CharField(max_length=15)
+    note = models.CharField(max_length=300, blank=True, default="")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.REQUESTED, db_index=True)
+    reply = models.CharField(max_length=300, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+
+class MealServed(models.Model):
+    entry_pass = models.ForeignKey(EntryPass, on_delete=models.CASCADE, related_name="meals")
+    meal = models.CharField(max_length=60)
+    served_at = models.DateTimeField(auto_now_add=True)
+    served_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["entry_pass", "meal"], name="one_serving_per_meal")]
+
+
+class Feedback(models.Model):
+    member = models.OneToOneField(Member, on_delete=models.CASCADE, related_name="feedback")
+    rating = models.PositiveSmallIntegerField()
+    liked = models.CharField(max_length=600, blank=True, default="")
+    improve = models.CharField(max_length=600, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+def new_certificate_code() -> str:
+    return "HS3C-" + "".join(secrets.choice(PASS_ALPHABET) for _ in range(10))
+
+
+class Certificate(models.Model):
+    """Its code is public (printed as a QR), so it is never the entry-pass code."""
+
+    member = models.OneToOneField(Member, on_delete=models.CASCADE, related_name="certificate")
+    code = models.CharField(max_length=20, unique=True, default=new_certificate_code)
+    issued_at = models.DateTimeField(auto_now_add=True)
+
+
 class LoginCode(models.Model):
     """No longer used (logins use shared passwords); the table is kept so old data isn't dropped."""
 
@@ -235,6 +315,9 @@ STAFF_PERMISSIONS = {
     "emails": "Send emails to participants",
     "checkin": "Gate check-in (scan passes)",
     "medical": "See medical / special-needs notes",
+    "stay": "See & arrange accommodation requests",
+    "meals": "Scan passes at the food counter",
+    "feedback": "See participant feedback",
     "export": "Download the participant CSV",
     "audit": "See the activity log",
 }

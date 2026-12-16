@@ -2,6 +2,7 @@ from django.urls import path
 
 from . import views_admin as a
 from . import views_common as c
+from . import views_event as e
 from . import views_participant as p
 
 urlpatterns = [
@@ -19,6 +20,11 @@ urlpatterns = [
     path("me/team/members", p.add_member),
     path("me/team/members/<int:member_id>", p.change_member),
     # Organisers
+    path("me/stay", e.my_stay),
+    path("me/after", e.my_after),
+    path("me/feedback", e.send_feedback),
+    path("me/certificate", e.my_certificate),
+    path("certificates/<str:code>", e.verify_certificate),
     path("admin/login", a.staff_login),
     path("admin/login/email", a.admin_email_login),
     path("admin/logout", a.staff_logout),
@@ -45,6 +51,14 @@ urlpatterns = [
     path("admin/export/members.csv", a.export_members),
     path("admin/audit", a.audit_log),
     path("admin/medical", a.medical_notes),
+    path("admin/stay", e.stay_list),
+    path("admin/stay/<int:stay_id>", e.stay_detail),
+    path("admin/meals", e.meals),
+    path("admin/meals/scan", e.meal_scan),
+    path("admin/feedback", e.feedback_list),
+    path("admin/event", e.event_config),
+    path("admin/backup.json", e.backup),
+    path("admin/speed", e.speed),
     path("admin/staff", a.staff),
     path("admin/staff/<int:user_id>", a.staff_detail),
 ]

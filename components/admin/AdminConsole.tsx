@@ -1,21 +1,28 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, errorText, initSession } from "@/lib/api";
 import Icon, { Brand, MenuButton } from "@/components/ops/Icon";
 import type { Can, StaffUser } from "./shared";
-import OverviewTab from "./OverviewTab";
-import PaymentsTab from "./PaymentsTab";
-import TeamsTab from "./TeamsTab";
-import ReceiptsTab from "./ReceiptsTab";
-import MedicalTab from "./MedicalTab";
-import CheckinTab from "./CheckinTab";
-import StaffTab from "./StaffTab";
-import SettingsTab from "./SettingsTab";
-import AuditTab from "./AuditTab";
-import ResultReveal from "@/components/ResultReveal";
 
-type TabId = "overview" | "preview" | "payments" | "teams" | "receipts" | "medical" | "checkin" | "staff" | "settings" | "audit";
+/* Each section's code is downloaded when it is opened, so the console itself starts fast. */
+const loading = () => <div className="ops-spinner" aria-label="Loading" />;
+const OverviewTab = dynamic(() => import("./OverviewTab"), { loading });
+const PaymentsTab = dynamic(() => import("./PaymentsTab"), { loading });
+const TeamsTab = dynamic(() => import("./TeamsTab"), { loading });
+const ReceiptsTab = dynamic(() => import("./ReceiptsTab"), { loading });
+const MedicalTab = dynamic(() => import("./MedicalTab"), { loading });
+const CheckinTab = dynamic(() => import("./CheckinTab"), { loading });
+const StaffTab = dynamic(() => import("./StaffTab"), { loading });
+const SettingsTab = dynamic(() => import("./SettingsTab"), { loading });
+const AuditTab = dynamic(() => import("./AuditTab"), { loading });
+const StayTab = dynamic(() => import("./StayTab"), { loading });
+const MealsTab = dynamic(() => import("./MealsTab"), { loading });
+const FeedbackTab = dynamic(() => import("./FeedbackTab"), { loading });
+const ResultReveal = dynamic(() => import("@/components/ResultReveal"), { loading });
+
+type TabId = "overview" | "preview" | "payments" | "teams" | "receipts" | "medical" | "stay" | "checkin" | "meals" | "feedback" | "staff" | "settings" | "audit";
 
 /* perm: null = admins only. */
 const TABS: { id: TabId; label: string; title: string; hint: string; icon: string; perm: string | null; group: string }[] = [
@@ -25,7 +32,10 @@ const TABS: { id: TabId; label: string; title: string; hint: string; icon: strin
   { id: "receipts", label: "College payment list", title: "College payment list", hint: "Upload the accounts office's payment report", icon: "file", perm: "receipts", group: "Payments" },
   { id: "teams", label: "Teams & members", title: "Teams & members", hint: "Shortlist, members, contacts and passes", icon: "users", perm: "teams_view", group: "Participants" },
   { id: "medical", label: "Medical & needs", title: "Medical & special needs", hint: "What participants asked you to know", icon: "heart", perm: "medical", group: "Participants" },
+  { id: "stay", label: "Accommodation", title: "Accommodation", hint: "Who needs a place to stay, and what's arranged", icon: "home", perm: "stay", group: "Participants" },
   { id: "checkin", label: "Gate check-in", title: "Gate check-in", hint: "Scan entry passes at the venue", icon: "scan", perm: "checkin", group: "Event day" },
+  { id: "meals", label: "Meals", title: "Meals", hint: "One plate per pass for every meal", icon: "food", perm: "meals", group: "Event day" },
+  { id: "feedback", label: "Feedback & certificates", title: "Feedback & certificates", hint: "Open these when the event ends", icon: "award", perm: "feedback", group: "Event day" },
   { id: "staff", label: "Coordinators", title: "Coordinators", hint: "Who can log in here and what they can do", icon: "shield", perm: null, group: "Admin" },
   { id: "settings", label: "Settings", title: "Settings", hint: "Payments, deadline, check-in, payment link", icon: "settings", perm: null, group: "Admin" },
   { id: "audit", label: "Activity log", title: "Activity log", hint: "Every login, decision and change", icon: "list", perm: "audit", group: "Admin" },
@@ -147,6 +157,9 @@ export default function AdminConsole() {
           {active?.id === "teams" && <TeamsTab can={can} />}
           {active?.id === "medical" && <MedicalTab />}
           {active?.id === "checkin" && <CheckinTab isAdmin={me.role === "admin"} />}
+          {active?.id === "stay" && <StayTab />}
+          {active?.id === "meals" && <MealsTab />}
+          {active?.id === "feedback" && <FeedbackTab isAdmin={me.role === "admin"} />}
           {active?.id === "staff" && <StaffTab />}
           {active?.id === "settings" && <SettingsTab />}
           {active?.id === "audit" && <AuditTab />}

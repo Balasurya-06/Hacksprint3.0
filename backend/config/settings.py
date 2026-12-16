@@ -128,6 +128,18 @@ DATABASES = {
         ssl_require=env_bool("DB_SSL_REQUIRE", not DEBUG and bool(env("DATABASE_URL"))),
     )
 }
+# Keep a few PostgreSQL connections open and share them. A serverless host answers each request
+# in a new thread, so Django's per-thread connections were never reused and every request paid
+# for a fresh TLS login to the database. DB_POOL=false goes back to the old behaviour.
+if DATABASES["default"]["ENGINE"].endswith("postgresql") and env_bool("DB_POOL", True):
+    DATABASES["default"]["CONN_MAX_AGE"] = 0  # the pool keeps them open instead
+    DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True  # needed behind Supabase's shared pooler
+    DATABASES["default"].setdefault("OPTIONS", {})["pool"] = {
+        "min_size": 1,
+        "max_size": env_int("DB_POOL_MAX", 3),
+        "timeout": 15,
+        "max_idle": 300,
+    }
 if not DEBUG and not env("DATABASE_URL"):
     raise ImproperlyConfigured("DATABASE_URL (PostgreSQL) must be set in production.")
 
@@ -232,12 +244,19 @@ HS_ADMIN_EMAILS = [e.lower() for e in env_list("ADMIN_LOGIN_EMAILS")]
 # Results stay hidden from the public until it passes, even after Publish. 5 Jan 2027, 5:00 PM IST.
 HS_RESULTS_REVEAL_AT = datetime.fromisoformat(env("RESULTS_REVEAL_AT", "2027-01-05T17:00:00+05:30"))
 
+# Who gets an email when the site breaks (at most one per problem every 15 minutes). Empty = nobody.
+HS_ALERT_EMAILS = env_list("ERROR_ALERT_EMAILS") or HS_ADMIN_EMAILS
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "handlers": {
+        "console": {"class": "logging.StreamHandler"},
+        "alert": {"class": "portal.alerts.AlertEmailHandler", "level": "ERROR"},
+    },
     "root": {"handlers": ["console"], "level": "INFO"},
     "loggers": {
+        "django.request": {"handlers": ["alert"], "level": "WARNING", "propagate": True},
         "django.security": {"handlers": ["console"], "level": "WARNING", "propagate": False},
     },
 }

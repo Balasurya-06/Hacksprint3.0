@@ -16,6 +16,11 @@
    `chatbotOnly`  → used by the chatbot only (not shown in the FAQ)
    ═══════════════════════════════════════════════════════════════ */
 
+import { OFFICIAL_CONTACTS, showPhone } from "../lib/contacts";
+
+/* "+91 95970 75831 or +91 73732 50006": add numbers in lib/contacts.ts. */
+const NUMBERS = OFFICIAL_CONTACTS.map(showPhone).join(" or ");
+
 export type QA = {
   q: string;
   a: string;
@@ -49,6 +54,12 @@ export const faqs: QA[] = [
     keywords: ["fee", "fees", "cost", "price", "pay", "payment", "free", "charge", "amount", "money"],
   },
   {
+    q: "How do I know a payment link is real?",
+    a: `There is only one entry-fee link: our college's official Razorpay link, shown after login in the participant dashboard. Don't pay through any other link, QR code, UPI ID or number, even from a WhatsApp group. The official numbers are ${NUMBERS}. If anyone else asks you for money, tell us. The organisers are not responsible for money sent anywhere else.`,
+    keywords: ["scam", "fraud", "fake", "fake link", "payment link", "razorpay", "upi", "qr code", "trust", "official number", "real", "genuine", "cheat", "safe"],
+    links: [{ label: "Official contacts", href: "/contact" }],
+  },
+  {
     q: "How do I register?",
     a: "Register your team on Devfolio. Registration is open from November 8 to December 28, 2026.",
     keywords: ["register", "registration", "apply", "sign up", "signup", "devfolio", "how to join", "enroll", "link"],
@@ -78,7 +89,7 @@ export const faqs: QA[] = [
   },
   {
     q: "Will food and accommodation be provided?",
-    a: "Food is provided for the shortlisted teams during the hackathon. Accommodation is arranged on request at an additional cost: tell us in advance by calling or messaging 95970 75831 or 73732 50006.",
+    a: `Food is provided for the shortlisted teams during the hackathon. Accommodation is arranged on request at an additional cost: shortlisted teams can request it in the participant dashboard, or call or message ${NUMBERS} in advance.`,
     keywords: ["food", "accommodation", "stay", "hostel", "room", "meals", "lunch", "dinner", "sleep", "lodging"],
   },
   {

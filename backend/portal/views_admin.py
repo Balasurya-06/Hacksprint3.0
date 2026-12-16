@@ -827,13 +827,13 @@ def export_members(request):
     response["Content-Disposition"] = f'attachment; filename="hacksprint-final-round-{timezone.localdate().isoformat()}.csv"'
     response.write("﻿")
     w = csv.writer(response)
-    w.writerow(["Team code", "Team name", "Team status", "Member", "Role", "Email", "Phone", "College", "Payment status", "Transaction ID", "Submitted at", "Reviewed at", "Checked in at"])
+    w.writerow(["Team code", "Team name", "Team status", "Member", "Role", "Email", "Phone", "College", "Payment status", "Transaction ID", "Submitted at", "Reviewed at", "Checked in at", "Entry pass"])
     for team in _teams_qs().order_by("code"):
         for m in _team_dict(team)["members"]:
             s = m["submission"] or {}
             w.writerow([_csv_safe(v) for v in [
                 team.code, team.name, team.status, m["name"], "Lead" if m["is_leader"] else "Member", m["email"], m["phone"], m["college"],
-                m["payment_status"], s.get("transaction_id", ""), s.get("created_at", ""), s.get("reviewed_at", ""), m["checked_in_at"] or "",
+                m["payment_status"], s.get("transaction_id", ""), s.get("created_at", ""), s.get("reviewed_at", ""), m["checked_in_at"] or "", m["pass_code"] or "",
             ]])
     audit(request, "members_exported", "")
     return response

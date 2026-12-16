@@ -20,6 +20,8 @@ const PRESETS: { label: string; perms: string[] }[] = [
   { label: "Payment verifier", perms: ["payments", "receipts"] },
   { label: "Gate volunteer", perms: ["checkin"] },
   { label: "Help desk", perms: ["teams_view", "overview"] },
+  { label: "Food counter", perms: ["meals"] },
+  { label: "Accommodation desk", perms: ["stay"] },
   { label: "Medical desk", perms: ["medical", "teams_view"] },
 ];
 

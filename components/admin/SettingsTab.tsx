@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { api, errorText, formatDate } from "@/lib/api";
+import EventSettings from "./EventSettings";
 import { Notice } from "./shared";
 
 type Config = {
@@ -84,6 +85,7 @@ export default function SettingsTab() {
   );
 
   return (
+    <>
     <form onSubmit={save}>
       {msg && <Notice kind="ok" onClose={() => setMsg("")}>{msg}</Notice>}
       {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
@@ -122,5 +124,7 @@ export default function SettingsTab() {
         <button className="ops-btn ops-btn--primary" disabled={busy}>{busy ? "Saving…" : "Save settings"}</button>
       </div>
     </form>
+    <EventSettings />
+    </>
   );
 }

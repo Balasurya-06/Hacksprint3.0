@@ -80,6 +80,14 @@ Tests: `.venv/Scripts/python manage.py test portal`
    # Admins: set ADMIN_LOGIN_EMAILS and ADMIN_COMMON_PASSWORD, then log in at /admin (nothing to create).
    python manage.py create_staff gate1 --role coordinator --perms checkin          # optional: or add coordinators in the console
    ```
+   - If the backend is on Vercel too: `backend/vercel.json` picks its region. Keep it in the **same region as the
+     database** (now `hnd1`, Tokyo, next to Supabase `ap-northeast-1`), because one page makes several database trips.
+     If the database moves, change it. Admin console → Settings → **Check database speed** should say a few ms.
+   - Supabase: use the **transaction pooler** (port `6543`) in `DATABASE_URL`. The session pooler (port `5432`) allows
+     only a few connections and can run out when everyone opens the results together.
+   - `DB_POOL=false` turns connection sharing off, `DB_POOL_MAX` sets its size (3).
+   - `ERROR_ALERT_EMAILS` (comma-separated): who is emailed when the site breaks. Default: `ADMIN_LOGIN_EMAILS`.
+   - **Run `python manage.py migrate` before deploying** a version with new files in `portal/migrations`.
 5. Health check: `https://<backend>/api/health` → `{"ok": true}`.
 
 ### Email
