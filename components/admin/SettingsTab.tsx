@@ -5,7 +5,6 @@ import { api, errorText, formatDate } from "@/lib/api";
 import { Notice } from "./shared";
 
 type Config = {
-  results_published: boolean;
   payments_open_switch: boolean;
   team_edits_open_switch: boolean;
   checkin_open: boolean;
@@ -39,7 +38,6 @@ export default function SettingsTab() {
   const apply = (c: Config) => {
     setCfg(c);
     setForm({
-      results_published: c.results_published,
       payments_open: c.payments_open_switch,
       team_edits_open: c.team_edits_open_switch,
       checkin_open: c.checkin_open,
@@ -114,7 +112,6 @@ export default function SettingsTab() {
       <div className="ops-grid ops-grid--2" style={{ alignItems: "start" }}>
         <div className="ops-card ops-form">
           <h2 className="ops-h2">Switches</h2>
-          {toggle("results_published", "Publish results", "Shows shortlisted teams and the waitlist on /results. Participant login doesn't depend on this: members of shortlisted teams can always log in.")}
           {toggle("payments_open", "Accept payments", "Lets shortlisted members submit transaction IDs. Closes automatically after the deadline.")}
           {toggle("team_edits_open", "Allow team leads to edit members", "Off by default: participants are told not to change members without your permission. Turn on briefly only when you've approved changes (or edit members yourself under Teams). Closes at the deadline.")}
           {toggle("checkin_open", "Open gate check-in for coordinators", "The admin can always check people in; coordinators with the check-in permission only when this is on.")}

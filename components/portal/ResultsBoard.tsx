@@ -1,25 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { api, errorText, formatDate } from "@/lib/api";
-
-type TeamRow = { code: string; name: string; track: string };
-type Results = {
-  published: boolean;
-  shortlisted: TeamRow[];
-  waitlist: TeamRow[];
-  config?: { fee_inr: number; payment_deadline: string | null };
-};
+import { useMemo, useState } from "react";
+import { formatDate } from "@/lib/api";
+import { formatIST, useResults, type ResultTeam as TeamRow } from "@/lib/useResults";
 
 export default function ResultsBoard() {
-  const [data, setData] = useState<Results | null>(null);
-  const [error, setError] = useState("");
+  const { data, error } = useResults();
   const [q, setQ] = useState("");
-
-  useEffect(() => {
-    api<Results>("results").then(setData).catch((e) => setError(errorText(e)));
-  }, []);
 
   const filter = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -47,7 +35,7 @@ export default function ResultsBoard() {
       {data && !data.published && (
         <div className="ops-card ops-card--accent">
           <h2 className="ops-h2">Results are coming soon</h2>
-          <p className="ops-muted">The shortlist hasn&apos;t been announced yet. Follow our Instagram and community groups. We&apos;ll email every shortlisted participant too.</p>
+          <p className="ops-muted">All shortlisted teams will be announced together on <b>{formatIST(data.config.results_reveal_at)}</b>. Keep this page open: the list appears by itself.</p>
         </div>
       )}
 
@@ -59,11 +47,11 @@ export default function ResultsBoard() {
               <li>
                 Open the <Link className="ops-link" href="/portal">participant portal</Link> and log in with the email you registered with and the participant password from your invitation email.
               </li>
-              <li>Pay your entry fee of ₹{data.config?.fee_inr ?? 300} through the official college payment link in the portal. Your details are filled in for you.</li>
+              <li>Pay your entry fee of ₹{data.config.fee_inr} through the official college payment link in the portal. Your details are filled in for you.</li>
               <li>Paste your transaction ID back into the portal.</li>
               <li>Once the organisers match it with the college&apos;s payment records, your personal entry pass unlocks.</li>
             </ol>
-            {data.config?.payment_deadline && (
+            {data.config.payment_deadline && (
               <p className="ops-small" style={{ marginTop: 12 }}>
                 Deadline: <b className="ops-mono">{formatDate(data.config.payment_deadline)}</b>. Unpaid seats go to waitlisted teams.
               </p>

@@ -9,7 +9,6 @@ urlpatterns = [
     path("health", c.health),
     path("session", c.session_init),
     path("results", c.results),
-    path("results/check", c.results_check),
     # Participants
     path("auth/login", p.login),
     path("auth/logout", p.logout),
@@ -28,6 +27,7 @@ urlpatterns = [
     path("admin/results/preview", a.results_preview),
     path("admin/teams", a.teams),
     path("admin/teams/import", a.import_teams),
+    path("admin/teams/names", a.add_team_names),
     path("admin/teams/template.xlsx", a.team_template),
     path("admin/teams/<int:team_id>", a.team_detail),
     path("admin/teams/<int:team_id>/members", a.team_add_member),

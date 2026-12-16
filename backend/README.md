@@ -18,7 +18,7 @@ that doesn't carry `PROXY_SHARED_SECRET`, so the backend can't be called around 
 
 | URL | Who | What |
 |---|---|---|
-| `/#results` | Public | Home-page reveal: a team types its name, a 10-second countdown runs, then shortlisted / waitlist / not on the list |
+| `/#results` | Public | Countdown to the time the admin set, then every team's result appears at once |
 | `/results` | Public | Shortlisted teams + waitlist (names and codes only, no contact details) |
 | `/portal` | Participants | Email + common password login, prefilled payment link, submit transaction ID, status, team edits (lead), entry pass |
 | `/admin` | Admin / coordinators | Overview, payment verification, college payment list, teams, medical notes, gate check-in, coordinators, settings, activity log |

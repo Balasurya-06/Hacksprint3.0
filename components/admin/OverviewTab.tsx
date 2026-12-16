@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
+import ResultsCard from "./ResultsCard";
 import { Notice, type Can } from "./shared";
 
 type Stats = {
@@ -16,36 +17,11 @@ type Stats = {
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
-type Cfg = { config: { results_published: boolean; results_live: boolean } };
-
 export default function OverviewTab({ go, can }: { go: (tab: string) => void; can: Can }) {
   const [s, setS] = useState<Stats | null>(null);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
   const [sending, setSending] = useState(false);
-  const [published, setPublished] = useState<boolean | null>(null);
-  const [live, setLive] = useState(false);
-
-  const applyCfg = useCallback((r: Cfg) => {
-    setPublished(r.config.results_published);
-    setLive(r.config.results_live);
-  }, []);
-
-  useEffect(() => {
-    if (can(null)) api<Cfg>("admin/config").then(applyCfg).catch(() => undefined);
-  }, [can, applyCfg]);
-
-  const togglePublish = async () => {
-    const next = !published;
-    if (!window.confirm(next ? "Publish the results? They stay locked for the public until 5 Jan 2027, 5:00 PM, then teams can check them on the home page." : "Hide the results? Teams won't be able to check them. Shortlisted members can still log in.")) return;
-    try {
-      const r = await api<Cfg>("admin/config", { method: "PATCH", body: { results_published: next } });
-      applyCfg(r);
-      setMsg(next ? (r.config.results_live ? "Results are live. Teams can check them on the home page (hacksprint.tech/#results)." : "Results published. They go live automatically on 5 Jan 2027 at 5:00 PM. Test the reveal under Result reveal preview.") : "Results hidden.");
-    } catch (e) {
-      setError(errorText(e));
-    }
-  };
 
   const load = useCallback(() => {
     api<Stats>("admin/stats").then(setS).catch((e) => setError(errorText(e)));
@@ -84,30 +60,7 @@ export default function OverviewTab({ go, can }: { go: (tab: string) => void; ca
       {msg && <Notice kind="ok" onClose={() => setMsg("")}>{msg}</Notice>}
       {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
 
-      {published !== null && (
-        <div className={`ops-card ${published ? "" : "ops-card--accent"}`} style={{ marginBottom: 18, display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center", justifyContent: "space-between" }}>
-          <div>
-            <h2 className="ops-h2">Results are {live ? "live" : published ? "published, locked until 5 Jan, 5:00 PM" : "not published yet"}</h2>
-            <p className="ops-small">
-              {live
-                ? "Teams can check their result on the home page."
-                : published
-                  ? "Nobody outside the console can see them yet. At 5 Jan 2027, 5:00 PM they unlock on the home page automatically. Shortlisted members can already log in."
-                  : "Import the shortlist under Teams & members, check it, then publish. The public sees nothing before 5 Jan 2027, 5:00 PM either way. Shortlisted members can already log in."}
-            </p>
-          </div>
-          <div className="ops-actions">
-            {live && (
-              <a className="ops-btn ops-btn--sm" href="/results" target="_blank" rel="noopener noreferrer">
-                View /results ↗
-              </a>
-            )}
-            <button className={`ops-btn ${published ? "ops-btn--danger" : "ops-btn--primary"}`} onClick={togglePublish}>
-              {published ? "Hide results" : "Publish results"}
-            </button>
-          </div>
-        </div>
-      )}
+      {can(null) && <ResultsCard onTeamsAdded={load} />}
 
       <div className="ops-grid ops-grid--stats" style={{ marginBottom: 18 }}>
         <div className="ops-stat"><b>{s.teams.shortlisted}</b><span>Shortlisted teams</span></div>

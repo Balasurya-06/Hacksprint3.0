@@ -20,14 +20,14 @@ type TabId = "overview" | "preview" | "payments" | "teams" | "receipts" | "medic
 /* perm: null = admins only. */
 const TABS: { id: TabId; label: string; title: string; hint: string; icon: string; perm: string | null; group: string }[] = [
   { id: "overview", label: "Overview", title: "Overview", hint: "Live numbers for the final round", icon: "grid", perm: "overview", group: "Dashboard" },
-  { id: "preview", label: "Result reveal preview", title: "Result reveal preview", hint: "Test the home-page reveal before results go live. Only the console can do this.", icon: "clock", perm: "overview", group: "Dashboard" },
+  { id: "preview", label: "Result reveal preview", title: "Result reveal preview", hint: "See the home-page list before results go live. Only the console can do this.", icon: "clock", perm: "overview", group: "Dashboard" },
   { id: "payments", label: "Verify payments", title: "Verify payments", hint: "Match transaction IDs with the college's records", icon: "check", perm: "payments", group: "Payments" },
   { id: "receipts", label: "College payment list", title: "College payment list", hint: "Upload the accounts office's payment report", icon: "file", perm: "receipts", group: "Payments" },
   { id: "teams", label: "Teams & members", title: "Teams & members", hint: "Shortlist, members, contacts and passes", icon: "users", perm: "teams_view", group: "Participants" },
   { id: "medical", label: "Medical & needs", title: "Medical & special needs", hint: "What participants asked you to know", icon: "heart", perm: "medical", group: "Participants" },
   { id: "checkin", label: "Gate check-in", title: "Gate check-in", hint: "Scan entry passes at the venue", icon: "scan", perm: "checkin", group: "Event day" },
   { id: "staff", label: "Coordinators", title: "Coordinators", hint: "Who can log in here and what they can do", icon: "shield", perm: null, group: "Admin" },
-  { id: "settings", label: "Settings", title: "Settings", hint: "Publish results, payments, deadline, payment link", icon: "settings", perm: null, group: "Admin" },
+  { id: "settings", label: "Settings", title: "Settings", hint: "Payments, deadline, check-in, payment link", icon: "settings", perm: null, group: "Admin" },
   { id: "audit", label: "Activity log", title: "Activity log", hint: "Every login, decision and change", icon: "list", perm: "audit", group: "Admin" },
 ];
 
@@ -138,7 +138,7 @@ export default function AdminConsole() {
           {active?.id === "preview" && (
             <>
               <div className="ops-alert ops-alert--warn" style={{ marginBottom: 16 }}>
-                <b>Testing only.</b> This works now, before the results are published or announced, using the teams under Teams &amp; members. The public home page stays on its countdown until 5 Jan 2027, 5:00 PM.
+                <b>Only the console can see this.</b> It&apos;s the list the public will get, using the teams under Teams &amp; members. The home page stays on its countdown until the time set under Overview.
               </div>
               <ResultReveal preview />
             </>

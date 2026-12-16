@@ -423,36 +423,61 @@ class AdminLoginTests(Base):
         self.assertEqual(client.get("/api/admin/stats").status_code, 401)
 
 
-class ResultsCheckTests(Base):
-    def test_lookup_by_name_and_code(self):
-        Team.objects.create(code="HS3-T002", name="Null Pointers", status="waitlist")
-        client = self.c()
-        r = self.post(client, "/api/results/check", {"team": "  viagra   CODERS "})
-        self.assertEqual(r.json()["status"], "shortlisted")
-        self.assertNotIn("email", json.dumps(r.json()))
-        self.assertEqual(self.post(client, "/api/results/check", {"team": "hs3-t002"}).json()["status"], "waitlist")
-        self.assertEqual(self.post(client, "/api/results/check", {"team": "Nobody"}).json()["status"], "not_found")
-
-    def test_hidden_until_published(self):
-        cfg = SiteConfig.load()
-        cfg.results_published = False
-        cfg.save()
-        r = self.post(self.c(), "/api/results/check", {"team": "Viagra Coders"})
-        self.assertEqual(r.json(), {"published": False})
-
-
 class RevealTimeTests(Base):
-    """Published early, but nothing leaks before the announcement time."""
+    """Every team goes public together, at the admin's time; nothing leaks before it."""
+
+    def set_config(self, **data):
+        r = self.post(self.login_staff(), "/api/admin/config", data, "patch")
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()["config"]
 
     def test_everything_hidden_before_reveal_time(self):
+        Team.objects.create(code="HS3-T002", name="Null Pointers", status="waitlist")
+        at = timezone.now() + timedelta(days=1)
+        cfg = self.set_config(results_published=True, results_at=at.isoformat())
+        self.assertFalse(cfg["results_live"])
+        client = self.c()
+        data = client.get("/api/results").json()
+        self.assertEqual((data["published"], data["shortlisted"], data["waitlist"]), (False, [], []))
+        self.assertEqual(datetime.fromisoformat(data["config"]["results_reveal_at"]), at)
+        self.assertFalse(client.get("/api/session").json()["config"]["results_published"])
+        # Shortlisted members can log in already, and that reveals nothing publicly.
+        self.assertEqual(self.login_member("arun@example.com").get("/api/me").status_code, 200)
+        # The admin preview still works, for testing.
+        preview = self.login_staff().get("/api/admin/results/preview").json()
+        self.assertEqual([t["name"] for t in preview["shortlisted"]], ["Viagra Coders"])
+        self.assertEqual(client.get("/api/admin/results/preview").status_code, 401)
+
+    def test_all_teams_appear_together_once_time_passes(self):
+        names = "\n".join(f"Team {i}" for i in range(79))
+        self.post(self.login_staff(), "/api/admin/teams/names", {"names": names})
+        self.set_config(results_published=True, results_at=(timezone.now() - timedelta(seconds=1)).isoformat())
+        self.assertEqual(len(self.c().get("/api/results").json()["shortlisted"]), 80)
+
+    def test_publish_now_beats_a_future_default(self):
         with self.settings(HS_RESULTS_REVEAL_AT=timezone.now() + timedelta(days=1)):
-            client = self.c()
-            self.assertEqual(self.post(client, "/api/results/check", {"team": "Viagra Coders"}).json(), {"published": False})
-            self.assertFalse(client.get("/api/results").json()["published"])
-            self.assertFalse(client.get("/api/session").json()["config"]["results_published"])
-            # Shortlisted members can log in already, and that reveals nothing publicly.
-            self.assertEqual(self.login_member("arun@example.com").get("/api/me").status_code, 200)
-            # The admin preview still works, for testing.
-            r = self.post(self.login_staff(), "/api/admin/results/preview", {"team": "Viagra Coders"})
-            self.assertEqual(r.json()["status"], "shortlisted")
-            self.assertEqual(self.post(client, "/api/admin/results/preview", {"team": "Viagra Coders"}).status_code, 401)
+            self.assertFalse(self.c().get("/api/results").json()["published"])
+            self.assertTrue(self.set_config(results_published=True, results_at="now")["results_live"])
+            self.assertTrue(self.c().get("/api/results").json()["published"])
+
+    def test_bad_time_rejected(self):
+        self.assertEqual(self.post(self.login_staff(), "/api/admin/config", {"results_at": "soon"}, "patch").status_code, 400)
+
+
+class TeamNamesTests(Base):
+    def test_paste_names_then_import_members(self):
+        admin = self.login_staff()
+        r = self.post(admin, "/api/admin/teams/names", {"names": "Byte Busters\n\n byte  busters \nViagra Coders\nNull Pointers"})
+        self.assertEqual(r.json(), {"added": 2, "already_there": 2})
+        code = Team.objects.get(name="Byte Busters").code
+        csv = b"Team Name,Member Name,Email,Phone,Role\nByte Busters,Divya,divya@example.com,9876500003,Lead\n"
+        r = admin.post("/api/admin/teams/import", {"file": SimpleUploadedFile("t.csv", csv)})
+        self.assertEqual(r.status_code, 200, r.content)
+        team = Team.objects.get(name="Byte Busters")
+        self.assertEqual((team.code, team.members.count()), (code, 1))
+        # A team that already has members still clashes.
+        csv = csv.replace(b"divya@", b"other@")
+        self.assertEqual(admin.post("/api/admin/teams/import", {"file": SimpleUploadedFile("t.csv", csv)}).status_code, 422)
+
+    def test_needs_permission(self):
+        self.assertEqual(self.post(self.login_staff("gate1", "another-long-password-123"), "/api/admin/teams/names", {"names": "X Y"}).status_code, 403)

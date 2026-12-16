@@ -16,6 +16,8 @@ class SiteConfig(models.Model):
     """Single row of switches the organisers control from the dashboard."""
 
     results_published = models.BooleanField(default=False)
+    # When every team's result goes public at once. Empty = HS_RESULTS_REVEAL_AT.
+    results_at = models.DateTimeField(null=True, blank=True)
     payments_open = models.BooleanField(default=False)
     # Off by default: member changes need the organisers' permission.
     team_edits_open = models.BooleanField(default=False)
@@ -43,9 +45,12 @@ class SiteConfig(models.Model):
         obj, _ = cls.objects.get_or_create(pk=1, defaults={"fee_inr": settings.HS_DEFAULT_FEE_INR})
         return obj
 
+    def reveal_at(self):
+        return self.results_at or settings.HS_RESULTS_REVEAL_AT
+
     def results_live(self) -> bool:
         """Published by the admin AND the announcement time has come."""
-        return self.results_published and timezone.now() >= settings.HS_RESULTS_REVEAL_AT
+        return self.results_published and timezone.now() >= self.reveal_at()
 
     def deadline_passed(self) -> bool:
         return bool(self.payment_deadline and timezone.now() > self.payment_deadline)

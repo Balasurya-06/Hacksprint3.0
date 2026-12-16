@@ -51,7 +51,7 @@ def submission_dict(s: PaymentSubmission | None) -> dict | None:
 def config_public(cfg: SiteConfig) -> dict:
     return {
         "results_published": cfg.results_live(),
-        "results_reveal_at": iso(settings.HS_RESULTS_REVEAL_AT),
+        "results_reveal_at": iso(cfg.reveal_at()),
         "payments_open": cfg.payments_open and not cfg.deadline_passed(),
         "team_edits_open": cfg.team_edits_open and not cfg.deadline_passed(),
         "fee_inr": cfg.fee_inr,
@@ -80,13 +80,23 @@ def payment_url_for(member: Member, cfg: SiteConfig) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
 
 
-# ── Result lookup (home-page reveal and the admin preview) ─────────────
-def team_verdict(query: str) -> dict:
-    key = " ".join(query.lower().split())
-    team = Team.objects.filter(name_key=key).first() or Team.objects.filter(code__iexact=query.replace(" ", "")).first()
-    if team is None or team.status == Team.Status.WITHDRAWN:
-        return {"status": "not_found"}
-    return {"status": team.status, "team": {"code": team.code, "name": team.name, "track": team.track, "members": team.members.count()}}
+# ── Results: every team at once ────────────────────────────────────────
+def results_payload(cfg: SiteConfig, *, preview: bool = False) -> dict:
+    """The full list once results are live (or for the admin preview). Before that: only the time, never a name."""
+    live = preview or cfg.results_live()
+    teams = list(Team.objects.exclude(status=Team.Status.WITHDRAWN).order_by("code")) if live else []
+
+    def rows(status):
+        return [{"code": t.code, "name": t.name, "track": t.track} for t in teams if t.status == status]
+
+    return {
+        "published": live,
+        "shortlisted": rows(Team.Status.SHORTLISTED),
+        "waitlist": rows(Team.Status.WAITLIST),
+        "config": config_public(cfg),
+        # Countdowns run on this clock, so a phone with the wrong time still opens at the right moment.
+        "server_time": iso(timezone.now()),
+    }
 
 
 # ── Login passwords (shared, set in the environment) ───────────────────

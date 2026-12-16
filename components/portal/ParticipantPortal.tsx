@@ -114,7 +114,7 @@ export default function ParticipantPortal() {
       <header className="ops-portal-bar">
         <Brand sub="Participant dashboard" />
         <Link href="/#results" className="ops-btn ops-btn--sm">
-          Check result
+          See results
         </Link>
       </header>
       <main className="ops-portal ops-portal--center">
@@ -222,6 +222,7 @@ function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDa
           {active.id === "checklist" && (
             <div style={{ maxWidth: 860 }}>
               <ChecklistCard />
+              <AccommodationCard />
             </div>
           )}
           {active.id === "medical" && (
@@ -282,7 +283,7 @@ function LoginCard({ onLoggedIn, initialError }: { onLoggedIn: () => Promise<boo
           {busy ? "Logging in…" : "Log in"}
         </button>
         <p className="ops-small">
-          Not sure if you made it? <Link className="ops-link" href="/#results">Check your result</Link> on the home page.
+          Not sure if you made it? <Link className="ops-link" href="/#results">See the results</Link> on the home page.
         </p>
       </form>
     </div>
@@ -423,6 +424,7 @@ function OverviewView({ dash, go }: { dash: Dashboard; go: (t: TabId) => void })
       <div className="ops-dash">
         <div>
           <ProgressCard dash={dash} />
+          <AccommodationCard />
         </div>
         <div>
           <div className="ops-card">
@@ -503,6 +505,25 @@ function PaymentView({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboar
   );
 }
 
+function AccommodationCard() {
+  return (
+    <div className="ops-card">
+      <h2 className="ops-h2" style={{ marginBottom: 8 }}>
+        Need accommodation?
+      </h2>
+      <p className="ops-muted">For accommodation during the final round, contact:</p>
+      <div className="ops-actions" style={{ marginTop: 14 }}>
+        <a className="ops-btn" href="tel:+919597075831">
+          <Icon name="phone" /> +91 95970 75831
+        </a>
+        <a className="ops-btn" href="tel:+917373250006">
+          <Icon name="phone" /> +91 73732 50006
+        </a>
+      </div>
+    </div>
+  );
+}
+
 function HelpCard({ teamCode }: { teamCode: string }) {
   return (
     <div className="ops-grid ops-grid--2" style={{ maxWidth: 960 }}>
@@ -522,6 +543,7 @@ function HelpCard({ teamCode }: { teamCode: string }) {
           </a>
         </div>
       </div>
+      <AccommodationCard />
       <div className="ops-card">
         <h2 className="ops-h2" style={{ marginBottom: 10 }}>
           Common questions

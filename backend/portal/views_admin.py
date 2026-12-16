@@ -40,7 +40,7 @@ from .services import (
     check_admin_password,
     config_public,
     iso,
-    team_verdict,
+    results_payload,
     receipt_match,
     reject_submission,
     reopen_submission,
@@ -153,11 +153,10 @@ def staff_me(request):
 
 
 # ── Result reveal preview (works before the announcement, for testing) ─
-@api_view(["POST"])
+@api_view(["GET"])
 @staff_required("overview")
 def results_preview(request):
-    query = clean_text(read_json(request).get("team"), "Team name", max_len=80, min_len=2)
-    return JsonResponse({"published": True, **team_verdict(query)})
+    return JsonResponse(results_payload(SiteConfig.load(), preview=True))
 
 
 # ── Overview ───────────────────────────────────────────────────────────
@@ -407,6 +406,34 @@ def member_record_payment(request, member_id: int):
 
 @api_view(["POST"])
 @staff_required("teams_edit")
+def add_team_names(request):
+    """Paste just the team names, so results can be published. Members can be imported later."""
+    raw = read_json(request).get("names")
+    if not isinstance(raw, str):
+        raise ApiError("Paste the team names, one per line.")
+    lines = [line for line in raw.splitlines() if line.strip()]
+    if not lines:
+        raise ApiError("Paste the team names, one per line.")
+    if len(lines) > 500:
+        raise ApiError("Too many names at once (max 500).")
+    names: dict[str, str] = {}
+    for line in lines:
+        try:
+            name = clean_text(line, "Team name", max_len=80, min_len=2)
+        except ApiError as e:
+            raise ApiError(f"'{line.strip()[:40]}': {e.message} Nothing was added.")
+        names.setdefault(name.lower(), name)
+    existing = set(Team.objects.filter(name_key__in=names).values_list("name_key", flat=True))
+    new = [name for key, name in names.items() if key not in existing]
+    with transaction.atomic():
+        for name in new:
+            Team.objects.create(code=Team.next_code(), name=name)
+    audit(request, "team_names_added", f"{len(new)} teams", already_there=len(lines) - len(new))
+    return JsonResponse({"added": len(new), "already_there": len(lines) - len(new)})
+
+
+@api_view(["POST"])
+@staff_required("teams_edit")
 def import_teams(request):
     dry_run = request.POST.get("dry_run") == "1"
     groups = team_rows(read_table(request.FILES.get("file")))
@@ -414,6 +441,8 @@ def import_teams(request):
     seen_emails: set[str] = set()
     existing_emails = set(Member.objects.values_list("email", flat=True))
     existing_names = set(Team.objects.values_list("name_key", flat=True))
+    # Teams added by name only: the file fills in their members instead of clashing.
+    name_only = {t.name_key: t for t in Team.objects.filter(members__isnull=True)}
     existing_codes = set(Team.objects.values_list("code", flat=True))
     for g in groups:
         label = f"Team '{g['team_name'] or '?'}' (row {g['row']})"
@@ -422,7 +451,9 @@ def import_teams(request):
         except ApiError as e:
             errors.append(f"{label}: {e.message}")
             continue
-        if " ".join(name.lower().split()) in existing_names:
+        name_key = " ".join(name.lower().split())
+        fill = name_only.pop(name_key, None)
+        if fill is None and name_key in existing_names:
             errors.append(f"{label}: a team with this name already exists.")
             continue
         status = g["status"] if g["status"] in Team.Status.values else Team.Status.SHORTLISTED
@@ -450,11 +481,11 @@ def import_teams(request):
             for i, m in enumerate(members):
                 m["is_leader"] = i == 0
         code = (g["team_code"] or "").strip().upper()[:16]
-        if code and code in existing_codes:
+        if code and code in existing_codes and not (fill and fill.code == code):
             errors.append(f"{label}: team code {code} already exists.")
             continue
-        plan.append({"name": name, "status": status, "track": g["track"][:60], "code": code, "members": members})
-        existing_names.add(" ".join(name.lower().split()))
+        plan.append({"name": name, "status": status, "track": g["track"][:60], "code": code, "members": members, "fill": fill, "status_given": bool(g["status"])})
+        existing_names.add(name_key)
         if code:
             existing_codes.add(code)
     summary = {
@@ -467,7 +498,15 @@ def import_teams(request):
         return JsonResponse({"dry_run": True, "committed": False, **summary}, status=200 if not errors else 422)
     with transaction.atomic():
         for p in plan:
-            team = Team.objects.create(code=p["code"] or Team.next_code(), name=p["name"], status=p["status"], track=p["track"])
+            team = p["fill"]
+            if team:
+                team.code = p["code"] or team.code
+                team.track = p["track"] or team.track
+                if p["status_given"]:
+                    team.status = p["status"]
+                team.save()
+            else:
+                team = Team.objects.create(code=p["code"] or Team.next_code(), name=p["name"], status=p["status"], track=p["track"])
             for m in p["members"]:
                 Member.objects.create(team=team, **m)
     audit(request, "teams_imported", f"{len(plan)} teams", members=summary["members"])
@@ -724,6 +763,16 @@ def _config_admin(cfg: SiteConfig) -> dict:
     }
 
 
+def _parse_when(raw, label: str):
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw))
+    except ValueError:
+        raise ApiError(f"{label} is not a valid date/time.")
+    return timezone.make_aware(dt) if timezone.is_naive(dt) else dt
+
+
 @api_view(["GET", "PATCH"])
 @staff_required(None)
 def config(request):
@@ -759,17 +808,9 @@ def config(request):
                     raise ApiError("Prefill field names may contain only letters, numbers, _ - . [ ]")
                 setattr(cfg, p, value)
         if "payment_deadline" in data:
-            raw = data.get("payment_deadline")
-            if not raw:
-                cfg.payment_deadline = None
-            else:
-                try:
-                    dt = datetime.fromisoformat(str(raw))
-                except ValueError:
-                    raise ApiError("Deadline is not a valid date/time.")
-                if timezone.is_naive(dt):
-                    dt = timezone.make_aware(dt)
-                cfg.payment_deadline = dt
+            cfg.payment_deadline = _parse_when(data["payment_deadline"], "Deadline")
+        if "results_at" in data:  # "now" uses the server's clock, not the admin's phone
+            cfg.results_at = timezone.now() if data["results_at"] == "now" else _parse_when(data["results_at"], "Results time")
         if "announcement" in data:
             cfg.announcement = clean_text(data.get("announcement"), "Announcement", max_len=2000, required=False)
         cfg.save()
