@@ -242,7 +242,8 @@ def send_invites(members) -> tuple[int, int]:
         body = (
             f"Hi {m.name},\n\nCongratulations! Your team {m.team.name} ({m.team.code}) has been shortlisted "
             f"for the HackSprint 3.0 final round.\n\n"
-            f"Every team member pays the entry fee of Rs. {cfg.fee_inr} individually and gets a personal entry pass.\n\n"
+            f"Every team member pays the entry fee of Rs. {cfg.fee_inr} individually and gets a personal entry pass. "
+            f"The fee includes 6 meals and unlimited tea and coffee for the whole 36 hours.\n\n"
             f"1. Go to {settings.SITE_URL}/portal\n"
             f"2. Log in with this email address ({m.email}) and the participant password.\n"
             f"   Password: {settings.HS_PARTICIPANT_PASSWORD}\n"

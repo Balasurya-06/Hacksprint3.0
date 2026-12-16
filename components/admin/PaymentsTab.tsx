@@ -33,7 +33,7 @@ const searchText = (r: PaymentRow) =>
 
 export default function PaymentsTab({ can }: { can: Can }) {
   const [rows, setRows] = useState<PaymentRow[] | null>(null);
-  const [fee, setFee] = useState(300);
+  const [fee, setFee] = useState(500);
   const [filter, setFilter] = useState<Filter>("pending");
   const [matchOnly, setMatchOnly] = useState<"all" | "exact" | "missing">("all");
   const [q, setQ] = useState("");

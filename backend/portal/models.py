@@ -22,7 +22,7 @@ class SiteConfig(models.Model):
     # Off by default: member changes need the organisers' permission.
     team_edits_open = models.BooleanField(default=False)
     checkin_open = models.BooleanField(default=False)
-    fee_inr = models.PositiveIntegerField(default=300)
+    fee_inr = models.PositiveIntegerField(default=500)
     payment_link = models.URLField(max_length=500, default="https://rzp.io/rzp/XYRaPKRo")
     # No longer used (participants fill in the college page themselves); kept so no data is dropped.
     prefill_name_param = models.CharField(max_length=40, blank=True, default="name")

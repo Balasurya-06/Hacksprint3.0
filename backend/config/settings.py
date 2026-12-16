@@ -225,7 +225,7 @@ ENABLE_DJANGO_ADMIN = env_bool("ENABLE_DJANGO_ADMIN", False)
 DJANGO_ADMIN_PATH = (env("DJANGO_ADMIN_PATH", "hs-backoffice") or "hs-backoffice").strip("/")
 
 # ── App behaviour ──────────────────────────────────────────────────────
-HS_DEFAULT_FEE_INR = env_int("HS_FEE_INR", 300)
+HS_DEFAULT_FEE_INR = env_int("HS_FEE_INR", 500)
 HS_MAX_TEAM_SIZE = 5
 HS_PARTICIPANT_SESSION_SECONDS = int(timedelta(days=3).total_seconds())
 HS_STAFF_SESSION_SECONDS = int(timedelta(hours=10).total_seconds())

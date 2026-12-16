@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, errorText, formatDate, initSession } from "@/lib/api";
+import { FEE_INCLUDES } from "@/lib/fee";
 import { OFFICIAL_CONTACTS, showPhone, whatsappLink } from "@/lib/contacts";
 import dynamic from "next/dynamic";
 import type { PassData } from "./EntryPass";
@@ -809,6 +810,9 @@ function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboa
       <p style={{ margin: 0 }}>
         Each member pays <b>₹{config.fee_inr}</b> on our college&apos;s official Razorpay page. Payment doesn&apos;t happen inside this dashboard.
       </p>
+      <div className="ops-alert ops-alert--ok">
+        <b>Included for each person:</b> {FEE_INCLUDES}. Show your entry pass at the food counter.
+      </div>
       <ol className="ops-steps">
         <li>Open the official link below.</li>
         <li>Fill in your details on the college page and pay.</li>

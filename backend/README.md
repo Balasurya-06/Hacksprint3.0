@@ -1,6 +1,6 @@
 # HackSprint 3.0 — Final-round payments backend (Django)
 
-Participants log in with their registered email and a common password, pay ₹300 each on the college's
+Participants log in with their registered email and a common password, pay ₹500 each on the college's
 Razorpay/DigiCampus page, and submit their transaction ID. Organisers match each ID
 against the college's payment report and verify it. Only then is the member's
 personal QR entry pass unlocked, and it can be used only once at the gate.
@@ -107,7 +107,7 @@ the same `EMAIL_*` variables.
 - [ ] **Teams & members → ⬇ Excel template**. Fill one row per team (Team Name, College, Track, Team Status, Lead Name/Email/Phone, Member 2–5 Name/Email/Phone), then **Import → Check file → Import**.
 - [ ] Set **payment deadline** and an announcement, switch on **Accept payments**, then **Overview → Publish results**.
 - [ ] Add coordinators (e.g. "Payment verifier" preset = payments + receipts) under **Coordinators**.
-- [ ] Do one real ₹300 payment yourselves end to end before announcing.
+- [ ] Do one real ₹500 payment yourselves end to end before announcing.
 - [ ] **Overview → Email invitations**, then post the `/results` link on WhatsApp / Instagram / communities.
 - [ ] Every day: upload the college report → **Verify payments** → verify exact matches, reject what isn't there after 24 h.
 - [ ] Event day: switch on **Open gate check-in**, volunteers log in on phones at `/admin` → Gate check-in (works on iPhone and Android).

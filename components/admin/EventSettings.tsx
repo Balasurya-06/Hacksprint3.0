@@ -57,6 +57,7 @@ export default function EventSettings() {
             <textarea className="ops-textarea" rows={7} value={meals} onChange={(e) => setMeals(e.target.value)} />
           </label>
         )}
+        <p className="ops-small">Each pass works once per meal. Unlimited tea &amp; coffee is always on the food counter, so don&apos;t add it here.</p>
         {error && <div className="ops-alert ops-alert--error">{error}</div>}
         {msg && <div className="ops-alert ops-alert--ok">{msg}</div>}
         <button type="button" className="ops-btn" onClick={save} disabled={busy || meals === null}>{busy ? "Saving…" : "Save meals"}</button>

@@ -5,7 +5,7 @@ import { api, ApiError, errorText } from "@/lib/api";
 import QrScanner from "./QrScanner";
 import { Notice } from "./shared";
 
-type Meals = { meals: { name: string; served: number }[]; checked_in: number };
+type Meals = { meals: { name: string; served: number | null; unlimited: boolean }[]; checked_in: number };
 type Verdict = { result: "served" | "already" | "blocked" | "invalid"; message: string; code?: string; name?: string; team_code?: string; team_name?: string; served?: number };
 
 const LOOK: Record<Verdict["result"], { title: string; css: string }> = {
@@ -78,6 +78,8 @@ export default function MealsTab() {
 
   if (!data) return error ? <Notice kind="error">{error}</Notice> : <div className="ops-spinner" />;
 
+  const unlimited = !!data.meals.find((m) => m.name === meal)?.unlimited;
+
   return (
     <>
       <div className="ops-meals" role="group" aria-label="Which meal is being served?">
@@ -93,25 +95,25 @@ export default function MealsTab() {
             }}
           >
             <span>{m.name}</span>
-            <b>{m.served}</b>
-            <small>of {data.checked_in} checked in</small>
+            <b>{m.unlimited ? "∞" : m.served}</b>
+            <small>{m.unlimited ? "unlimited, all 36 hours" : `of ${data.checked_in} checked in`}</small>
           </button>
         ))}
       </div>
-      {data.meals.length === 0 && <div className="ops-empty">No meals yet. The admin adds them in Settings.</div>}
+      {data.meals.every((m) => m.unlimited) && <div className="ops-empty">No meals yet. The admin adds them in Settings.</div>}
       {!meal && data.meals.length > 0 && <div className="ops-empty">Choose the meal you are serving now.</div>}
       {meal && (
         <div className="ops-grid ops-grid--2" style={{ alignItems: "start" }}>
           <div className="ops-card">
             <h2 className="ops-h2">Serving: {meal}</h2>
-            <p className="ops-muted" style={{ margin: "6px 0 14px" }}>Keep the camera on. Each scan counts one plate, and a pass works once for this meal.</p>
+            <p className="ops-muted" style={{ margin: "6px 0 14px" }}>Keep the camera on. {unlimited ? "Scan to check the pass is real. The same person can come back any number of times." : "Each scan counts one plate, and a pass works once for this meal."}</p>
             <QrScanner paused={paused} busy={busy} onCode={scan} onError={setError} onReset={clear} />
             <form className="ops-form" onSubmit={submit} style={{ marginTop: 16 }}>
               <label className="ops-field">
                 <span>Or type the pass code</span>
                 <input className="ops-input ops-mono" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="HS3-XXXXXXXXXXXX" autoCapitalize="characters" spellCheck={false} />
               </label>
-              <button className="ops-btn" disabled={busy || !code.trim()}>Count plate</button>
+              <button className="ops-btn" disabled={busy || !code.trim()}>{unlimited ? "Check pass" : "Count plate"}</button>
             </form>
           </div>
           <div className="ops-card" aria-live="polite">

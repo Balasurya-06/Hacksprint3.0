@@ -150,7 +150,7 @@ export default function ReceiptsTab() {
 }
 
 function AddReceipt({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ payment_id: "", amount: "300", status: "captured", payer_name: "", email: "", phone: "", paid_at: "" });
+  const [f, setF] = useState({ payment_id: "", amount: "500", status: "captured", payer_name: "", email: "", phone: "", paid_at: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });

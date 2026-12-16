@@ -187,7 +187,7 @@ class PaymentFlowTests(Base):
         bala = self.login_member("bala@example.com")
         self.post(bala, "/api/me/payment", {**PAYER, "transaction_id": "pay_UNKNOWN12345"})
         admin = self.login_staff()
-        csv_bytes = b"Report title\n\nPayment ID,Amount,Status,Email,Contact\npay_GOOD12345678,300.00,captured,arun@example.com,+919876543210\npay_OTHER1234567,300,captured,x@example.com,999\n"
+        csv_bytes = b"Report title\n\nPayment ID,Amount,Status,Email,Contact\npay_GOOD12345678,500.00,captured,arun@example.com,+919876543210\npay_OTHER1234567,500,captured,x@example.com,999\n"
         r = admin.post("/api/admin/receipts/import", {"file": SimpleUploadedFile("college.csv", csv_bytes, "text/csv")})
         self.assertEqual(r.json()["created"], 2, r.content)
         pays = {p["transaction_id"]: p for p in admin.get("/api/admin/payments").json()["payments"]}
@@ -552,6 +552,9 @@ class EventDayTests(Base):
         self.assertEqual(scan("Midnight Feast").status_code, 409)
         self.assertEqual(admin.get("/api/admin/meals").json()["meals"][0]["served"], 1)
         self.assertEqual(self.login_staff("gate1", "another-long-password-123").get("/api/admin/meals").status_code, 403)
+        for _ in range(3):
+            self.assertEqual(scan("Tea & coffee").json()["result"], "served")  # unlimited
+        self.assertTrue(admin.get("/api/admin/meals").json()["meals"][-1]["unlimited"])
         # A served meal can't disappear from the list
         self.assertEqual(self.post(admin, "/api/admin/event", {"meals": ["Day 1 Dinner"]}, method="patch").status_code, 409)
         self.assertEqual(self.post(admin, "/api/admin/event", {"meals": ["Day 1 Lunch", "Day 1 Dinner", "Tea"]}, method="patch").status_code, 200)

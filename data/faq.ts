@@ -17,6 +17,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { OFFICIAL_CONTACTS, showPhone } from "../lib/contacts";
+import { FEE_INCLUDES, FINALE_FEE_INR } from "../lib/fee";
 
 /* "+91 95970 75831 or +91 73732 50006": add numbers in lib/contacts.ts. */
 const NUMBERS = OFFICIAL_CONTACTS.map(showPhone).join(" or ");
@@ -50,7 +51,7 @@ export const faqs: QA[] = [
   },
   {
     q: "Is there a registration fee?",
-    a: "Registering and submitting your idea is completely free. Teams shortlisted for the final round pay a participation fee for the finale — the amount will be announced along with the shortlist.",
+    a: `Registering and submitting your idea is completely free. Only teams shortlisted for the final round pay: ₹${FINALE_FEE_INR} per person, which includes ${FEE_INCLUDES}. Accommodation is separate.`,
     keywords: ["fee", "fees", "cost", "price", "pay", "payment", "free", "charge", "amount", "money"],
   },
   {
@@ -89,8 +90,8 @@ export const faqs: QA[] = [
   },
   {
     q: "Will food and accommodation be provided?",
-    a: `Food is provided for the shortlisted teams during the hackathon. Accommodation is arranged on request at an additional cost: shortlisted teams can request it in the participant dashboard, or call or message ${NUMBERS} in advance.`,
-    keywords: ["food", "accommodation", "stay", "hostel", "room", "meals", "lunch", "dinner", "sleep", "lodging"],
+    a: `Yes, food is included in the ₹${FINALE_FEE_INR} final-round fee: ${FEE_INCLUDES}. Accommodation is arranged on request at an additional cost: shortlisted teams can request it in the participant dashboard, or call or message ${NUMBERS} in advance.`,
+    keywords: ["food", "accommodation", "stay", "hostel", "room", "meals", "tea", "coffee", "snacks", "breakfast", "lunch", "dinner", "sleep", "lodging"],
   },
   {
     q: "What are the prizes?",

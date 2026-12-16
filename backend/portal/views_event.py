@@ -132,11 +132,16 @@ def stay_detail(request, stay_id: int):
     return JsonResponse({"request": _stay_admin(stay)})
 
 
+# Anyone checked in can have these any number of times, so scans are only checked, never counted.
+UNLIMITED = "Tea & coffee"
+
+
 # ── Meals ──────────────────────────────────────────────────────────────
 def _meal_counts(cfg: EventConfig) -> dict:
     served = dict(MealServed.objects.values_list("meal").annotate(n=Count("id")))
     return {
-        "meals": [{"name": m, "served": served.get(m, 0)} for m in cfg.meals],
+        "meals": [{"name": m, "served": served.get(m, 0), "unlimited": False} for m in cfg.meals]
+        + [{"name": UNLIMITED, "served": None, "unlimited": True}],
         "checked_in": EntryPass.objects.filter(checked_in_at__isnull=False).count(),
     }
 
@@ -154,7 +159,7 @@ def meal_scan(request):
     data = read_json(request)
     enforce_limit(f"meal:{request.user.pk}", 1500, 3600, "Too many scans. Slow down.")
     meal = clean_text(data.get("meal"), "Meal", max_len=60)
-    if meal not in EventConfig.load().meals:
+    if meal != UNLIMITED and meal not in EventConfig.load().meals:
         raise ApiError("This meal isn't on the list any more. Reload the page.", 409)
     code = clean_text(data.get("code"), "Pass code", max_len=200).upper().rsplit("/", 1)[-1].rsplit("=", 1)[-1].strip()
     p = EntryPass.objects.select_related("member", "member__team").filter(code=code).first()
@@ -163,6 +168,8 @@ def meal_scan(request):
     info = {"code": p.code, "name": p.member.name, "team_code": p.member.team.code, "team_name": p.member.team.name}
     if p.checked_in_at is None:
         return JsonResponse({"result": "blocked", "message": "Not checked in at the gate yet. Send to the gate first.", **info})
+    if meal == UNLIMITED:
+        return JsonResponse({"result": "served", "message": "Tea & coffee: unlimited during the event.", **info})
     served, created = MealServed.objects.get_or_create(entry_pass=p, meal=meal, defaults={"served_by": request.user})
     if not created:
         at = timezone.localtime(served.served_at).strftime("%I:%M %p")
@@ -273,6 +280,8 @@ def event_config(request):
             if not isinstance(data["meals"], list) or len(data["meals"]) > 20:
                 raise ApiError("List up to 20 meals, one per line.")
             names = [clean_text(m, "Meal name", max_len=60) for m in data["meals"] if str(m).strip()]
+            if UNLIMITED.lower() in (n.lower() for n in names):
+                raise ApiError(f"{UNLIMITED} is already on the counter as unlimited. Remove it from this list.")
             if len(set(names)) != len(names):
                 raise ApiError("Two meals have the same name.")
             gone = set(MealServed.objects.values_list("meal", flat=True).distinct()) - set(names)
