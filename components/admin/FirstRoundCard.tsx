@@ -1,84 +1,72 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { api, errorText } from "@/lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { api, errorText, formatDate } from "@/lib/api";
 import { Notice } from "./shared";
 
-type Counts = { total: number; issued: number };
+type Row = { id: number; name: string; team_name: string; code: string; downloaded_at: string };
+type Data = { downloaded: number; teams: number; latest: Row[] };
 const PAGE = "https://www.hacksprint.tech/certificate";
 
-/* Round 1 participants: the uploaded list decides who can download a certificate at /certificate. */
-export default function FirstRoundCard() {
-  const [counts, setCounts] = useState<Counts | null>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [skipped, setSkipped] = useState<string[]>([]);
+/* Round 1 certificates are open to anyone at /certificate; this shows who has downloaded one. */
+export default function FirstRoundCard({ isAdmin }: { isAdmin: boolean }) {
+  const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
 
+  const load = useCallback(() => api<Data>("admin/first-round").then(setData).catch((e) => setError(errorText(e))), []);
   useEffect(() => {
-    api<Counts>("admin/first-round").then(setCounts).catch((e) => setError(errorText(e)));
-  }, []);
+    load();
+  }, [load]);
 
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true);
-    setError("");
-    setMsg("");
-    setSkipped([]);
+  const remove = async (r: Row) => {
+    if (!window.confirm(`Remove the certificate of ${r.name} (${r.team_name})? Its QR code will stop working.`)) return;
     try {
-      await fn();
+      await api(`admin/first-round/${r.id}`, { method: "DELETE" });
+      await load();
     } catch (e) {
       setError(errorText(e));
-    } finally {
-      setBusy(false);
     }
-  };
-
-  const upload = () =>
-    run(async () => {
-      if (!file) return;
-      const form = new FormData();
-      form.append("file", file);
-      const r = await api<Counts & { created: number; updated: number; errors: string[] }>("admin/first-round", { form });
-      setCounts(r);
-      setSkipped(r.errors);
-      setMsg(`${r.created} added, ${r.updated} updated.`);
-      setFile(null);
-    });
-
-  const clear = () => {
-    if (!window.confirm("Remove the whole round 1 list? Certificates already downloaded will no longer pass the QR check.")) return;
-    run(async () => setCounts(await api<Counts>("admin/first-round", { method: "DELETE" })));
   };
 
   return (
     <div className="ops-card ops-form" style={{ marginBottom: 22 }}>
-      <div>
+      <div className="ops-card-head">
         <h2 className="ops-h2">Round 1 certificates</h2>
-        <p className="ops-small">
-          For teams not selected for the final round. Share this page: <a className="ops-link" href="/certificate" target="_blank">{PAGE}</a>. It opens when the results are announced.
-        </p>
+        <button className="ops-btn ops-btn--sm" onClick={load}>↻ Refresh</button>
       </div>
-      {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
-      {msg && <Notice kind="ok" onClose={() => setMsg("")}>{msg}</Notice>}
-      {skipped.length > 0 && (
-        <Notice kind="warn" onClose={() => setSkipped([])}>
-          <b>Skipped rows</b>
-          {skipped.map((s) => <div key={s}>{s}</div>)}
-        </Notice>
-      )}
-      {counts && <p><b>{counts.total}</b> people on the list, <b>{counts.issued}</b> opened their certificate.</p>}
-      <label className="ops-field">
-        <span>Participant list (.csv or .xlsx)</span>
-        <input key={file ? "chosen" : "empty"} className="ops-input" type="file" accept=".csv,.xlsx" onChange={(e) => setFile(e.target.files?.[0] || null)} />
-      </label>
       <p className="ops-small">
-        One row per person with the columns Team Name, Name, Email and College, or the same layout as the Teams template. You can upload everyone: shortlisted teams are refused automatically. Upload again to correct a name.
+        Share this page: <a className="ops-link" href="/certificate" target="_blank">{PAGE}</a>. It opens when the results are announced. Anyone can enter a name and team name, so these aren&apos;t checked.
       </p>
-      <div className="ops-actions">
-        <button className="ops-btn ops-btn--primary" onClick={upload} disabled={busy || !file}>{busy ? "Working…" : file ? `Upload ${file.name}` : "Upload list"}</button>
-        {!!counts?.total && <button className="ops-btn ops-btn--danger" onClick={clear} disabled={busy}>Remove list</button>}
-      </div>
+      {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
+      {data && (
+        <>
+          <div className="ops-grid ops-grid--stats">
+            <div className="ops-stat ops-stat--good"><b>{data.downloaded}</b><span>Members downloaded</span></div>
+            <div className="ops-stat"><b>{data.teams}</b><span>Teams</span></div>
+          </div>
+          {data.latest.length > 0 && (
+            <details>
+              <summary className="ops-link" style={{ cursor: "pointer" }}>See who downloaded{data.downloaded > data.latest.length ? ` (latest ${data.latest.length})` : ""}</summary>
+              <div className="ops-table-wrap" style={{ marginTop: 12 }}>
+                <table className="ops-table ops-table--cards">
+                  <thead><tr><th>Name</th><th>Team</th><th>Code</th><th>Downloaded</th>{isAdmin && <th>Actions</th>}</tr></thead>
+                  <tbody>
+                    {data.latest.map((r) => (
+                      <tr key={r.id}>
+                        <td data-label="Name"><b>{r.name}</b></td>
+                        <td data-label="Team">{r.team_name}</td>
+                        <td data-label="Code" className="ops-mono ops-small">{r.code}</td>
+                        <td data-label="Downloaded" className="ops-small">{formatDate(r.downloaded_at)}</td>
+                        {isAdmin && <td data-label="Actions"><button className="ops-btn ops-btn--sm ops-btn--danger" onClick={() => remove(r)}>Remove</button></td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          )}
+        </>
+      )}
     </div>
   );
 }

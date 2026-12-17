@@ -36,8 +36,8 @@ export default function VerifyCertificate() {
       {state.kind === "ok" && (
         <div className="ops-card" style={{ marginTop: 18 }}>
           <div className="ops-verdict ops-verdict--checked_in">
-            <h2 className="ops-h2">Genuine certificate ✓</h2>
-            <p>Issued by the HackSprint 3.0 organisers.</p>
+            <h2 className="ops-h2">{state.cert.round === "first" ? "Round 1 certificate ✓" : "Genuine certificate ✓"}</h2>
+            <p>{state.cert.round === "first" ? "Downloaded from hacksprint.tech. The participant entered the name and team themselves." : "Issued by the HackSprint 3.0 organisers."}</p>
           </div>
           <dl className="ops-kv" style={{ marginTop: 18 }}>
             <dt>Name</dt><dd><b>{state.cert.name}</b></dd>

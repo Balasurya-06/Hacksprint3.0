@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { CERT_H, CERT_W, drawCertificate, type CertificateData } from "@/lib/certificate";
 
 /* Preview and download of one certificate: used for finalists and for round 1. */
-export default function CertificateView({ cert }: { cert: CertificateData }) {
+export default function CertificateView({ cert, onDownload }: { cert: CertificateData; onDownload?: () => void }) {
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -29,6 +29,7 @@ export default function CertificateView({ cert }: { cert: CertificateData }) {
       a.href = url;
       a.download = `HackSprint3-${cert.round === "first" ? "Round1-" : ""}Certificate-${cert.name.replace(/[^A-Za-z0-9]+/g, "-")}.png`;
       a.click();
+      onDownload?.();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
     }, "image/png");
 
@@ -40,7 +41,7 @@ export default function CertificateView({ cert }: { cert: CertificateData }) {
         <button type="button" className="ops-btn ops-btn--primary" onClick={download} disabled={!ready}>Download certificate (PNG)</button>
       </div>
       <p className="ops-small" style={{ textAlign: "center" }}>
-        Anyone can scan its QR code to check that it&apos;s genuine. Name spelt wrong? Contact the organisers before you share it.
+        Anyone can scan its QR code to check that it&apos;s {cert.round === "first" ? "from us" : "genuine"}.{cert.round === "final" && " Name spelt wrong? Contact the organisers before you share it."}
       </p>
     </>
   );

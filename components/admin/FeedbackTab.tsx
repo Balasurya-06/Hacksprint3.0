@@ -35,7 +35,7 @@ export default function FeedbackTab({ isAdmin }: { isAdmin: boolean }) {
   return (
     <>
       {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
-      {isAdmin && <FirstRoundCard />}
+      <FirstRoundCard isAdmin={isAdmin} />
       <div className={`ops-alert ${data.open ? "ops-alert--ok" : "ops-alert--warn"}`} style={{ marginBottom: 16 }}>
         <p style={{ margin: "0 0 10px" }}>
           {data.open

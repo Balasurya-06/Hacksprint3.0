@@ -18,7 +18,7 @@ from .models import (
     EntryPass,
     EventConfig,
     Feedback,
-    FirstRoundParticipant,
+    FirstRoundCertificate,
     MealServed,
     Member,
     PaymentSubmission,
@@ -26,8 +26,7 @@ from .models import (
     StayRequest,
     Team,
 )
-from .importers import first_round_rows, read_table
-from .security import ApiError, api_view, audit, clean_email, clean_phone, clean_text, client_ip, enforce_limit, member_required, read_json, staff_required
+from .security import ApiError, api_view, audit, clean_name, clean_phone, clean_text, client_ip, enforce_limit, member_required, read_json, staff_required
 from .services import iso
 
 
@@ -274,64 +273,64 @@ def verify_certificate(request, code: str):
     cert = Certificate.objects.select_related("member", "member__team").filter(code=code.strip().upper()[:20]).first()
     if cert:
         return JsonResponse(_certificate_dict(cert))
-    person = FirstRoundParticipant.objects.filter(code=code.strip().upper()[:20], issued_at__isnull=False).first()
-    if person is None:
+    first = FirstRoundCertificate.objects.filter(code=code.strip().upper()[:20]).first()
+    if first is None:
         raise ApiError("No certificate has this code.", 404)
-    return JsonResponse(_first_round_dict(person))
+    return JsonResponse(_first_round_dict(first))
 
 
-# ── Round 1 certificates: for teams that weren't selected for the final round ──
-def _first_round_dict(p: FirstRoundParticipant) -> dict:
-    return {"code": p.code, "name": p.name, "college": p.college, "team_name": p.team_name, "issued_at": iso(p.issued_at), "round": "first"}
+# ── Round 1 certificates: open to anyone, with the name and team they type ──
+def _first_round_dict(c: FirstRoundCertificate) -> dict:
+    return {"code": c.code, "name": c.name, "college": "", "team_name": c.team_name, "issued_at": iso(c.created_at), "round": "first"}
 
 
 @api_view(["POST"])
 def first_round_certificate(request):
-    """Public: a registered email → that person's round 1 certificate, once the results are out."""
-    email = clean_email(read_json(request).get("email"))
-    # A whole college can share one IP address, so that limit is loose; the one per email is tight.
+    """Public: name + team name → a round 1 certificate, once the results are out."""
+    # A whole college can share one IP address, so this limit is loose.
     enforce_limit(f"round1-ip:{client_ip(request)}", 300, 3600)
-    enforce_limit(f"round1:{email}", 20, 3600)
+    data = read_json(request)
+    name = clean_name(data.get("name"), "Your name")
+    team_name = clean_text(data.get("team_name"), "Team name", min_len=2, max_len=80)
     if not SiteConfig.load().results_live():
         raise ApiError("Round 1 certificates open when the final-round results are announced.", 403)
-    if Member.objects.filter(email=email, team__status=Team.Status.SHORTLISTED).exists():
-        raise ApiError("Your team is in the final round! You'll get your certificate in the participant dashboard after the event.", 403)
-    person = FirstRoundParticipant.objects.filter(email=email).first()
-    if person is None:
-        raise ApiError("We couldn't find this email in the round 1 list. Use the email you registered with on Devfolio.", 404)
-    if person.issued_at is None:
-        person.issued_at = timezone.now()
-        person.save(update_fields=["issued_at"])
-    return JsonResponse(_first_round_dict(person))
+    cert, _ = FirstRoundCertificate.objects.get_or_create(
+        person_key=f"{name.casefold()}|{team_name.casefold()}"[:170], defaults={"name": name, "team_name": team_name}
+    )
+    return JsonResponse(_first_round_dict(cert))
 
 
-@api_view(["GET", "POST", "DELETE"])
-@staff_required(None)
+@api_view(["POST"])
+def first_round_downloaded(request, code: str):
+    """The download button was pressed. Only the first time counts, so the total is people, not clicks."""
+    enforce_limit(f"round1-dl:{client_ip(request)}", 600, 3600)
+    FirstRoundCertificate.objects.filter(code=code[:20], downloaded_at__isnull=True).update(downloaded_at=timezone.now())
+    return JsonResponse({"ok": True})
+
+
+@api_view(["GET"])
+@staff_required("feedback")
 def first_round_list(request):
-    """The organisers' list of round 1 participants. Uploading again corrects people by email and keeps their codes."""
-    people = FirstRoundParticipant.objects
-    result = {}
-    if request.method == "POST":
-        rows, errors = first_round_rows(read_table(request.FILES.get("file")))
-        if not rows:
-            raise ApiError(errors[0] if errors else "No participants found in this file.")
-        with transaction.atomic():
-            known = set(people.values_list("email", flat=True))
-            people.bulk_create(
-                [FirstRoundParticipant(**r) for r in rows],
-                batch_size=500,
-                update_conflicts=True,
-                unique_fields=["email"],
-                update_fields=["name", "college", "team_name"],
-            )
-            updated = sum(r["email"] in known for r in rows)
-            audit(request, "first_round_imported", "", created=len(rows) - updated, updated=updated, skipped=len(errors))
-        result = {"created": len(rows) - updated, "updated": updated, "errors": errors[:200]}
-    elif request.method == "DELETE":
-        with transaction.atomic():
-            removed, _ = people.all().delete()
-            audit(request, "first_round_cleared", "", removed=removed)
-    return JsonResponse({**result, "total": people.count(), "issued": people.filter(issued_at__isnull=False).count()})
+    done = FirstRoundCertificate.objects.filter(downloaded_at__isnull=False).order_by("-downloaded_at")
+    return JsonResponse(
+        {
+            "downloaded": done.count(),
+            "teams": len({t.casefold() for t in done.values_list("team_name", flat=True)}),
+            "latest": [{"id": c.id, "name": c.name, "team_name": c.team_name, "code": c.code, "downloaded_at": iso(c.downloaded_at)} for c in done[:500]],
+        }
+    )
+
+
+@api_view(["DELETE"])
+@staff_required(None)
+def first_round_detail(request, cert_id: int):
+    """Cancel a fake or rude one: its QR code stops working."""
+    cert = FirstRoundCertificate.objects.filter(pk=cert_id).first()
+    if cert is None:
+        raise ApiError("Not found.", 404)
+    audit(request, "first_round_certificate_removed", f"{cert.name} / {cert.team_name}", code=cert.code)
+    cert.delete()
+    return JsonResponse({"ok": True})
 
 
 @api_view(["GET"])
@@ -382,7 +381,7 @@ def event_config(request):
 def backup(request):
     """Everything the organisers entered, in Django's own format. `manage.py loaddata` restores it into a
     database that still has the same staff accounts. Contains no passwords, but does contain private notes."""
-    models = [SiteConfig, EventConfig, Team, Member, PaymentSubmission, CollegeReceipt, EntryPass, StayRequest, MealServed, Feedback, Certificate, FirstRoundParticipant, AuditLog]
+    models = [SiteConfig, EventConfig, Team, Member, PaymentSubmission, CollegeReceipt, EntryPass, StayRequest, MealServed, Feedback, Certificate, FirstRoundCertificate, AuditLog]
     tables = connection.introspection.table_names()  # a backup must still work while a migration is pending
     models = [m for m in models if m._meta.db_table in tables]
     audit(request, "backup_downloaded", "")

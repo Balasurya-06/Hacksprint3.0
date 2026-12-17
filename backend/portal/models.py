@@ -285,19 +285,18 @@ def new_first_round_code() -> str:
     return "HS3R-" + "".join(secrets.choice(PASS_ALPHABET) for _ in range(10))
 
 
-class FirstRoundParticipant(models.Model):
-    """Someone who took part in round 1. They have no login: their registered email gets them a certificate."""
+class FirstRoundCertificate(models.Model):
+    """A round 1 certificate. Open to anyone: the name and team are what the person typed, not checked by us."""
 
-    email = models.EmailField(max_length=254, unique=True)
     name = models.CharField(max_length=80)
-    college = models.CharField(max_length=120, blank=True, default="")
-    team_name = models.CharField(max_length=80, blank=True, default="")
+    team_name = models.CharField(max_length=80)
+    person_key = models.CharField(max_length=170, unique=True)  # same name + team → same certificate, counted once
     code = models.CharField(max_length=20, unique=True, default=new_first_round_code)
-    issued_at = models.DateTimeField(null=True, blank=True)  # first time they opened their certificate
+    downloaded_at = models.DateTimeField(null=True, blank=True)  # first download
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["team_name", "id"]
+        ordering = ["-created_at"]
 
 
 class LoginCode(models.Model):

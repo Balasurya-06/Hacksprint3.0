@@ -117,7 +117,7 @@ export async function drawCertificate(canvas: HTMLCanvasElement, c: CertificateD
   }
   if (c.team_name) {
     fit(`as a member of team “${c.team_name}”`, 1500, 36, 24, (px) => `500 ${px}px ${body}`);
-    line(`as a member of team “${c.team_name}”`, 758);
+    line(`as a member of team “${c.team_name}”`, c.college ? 758 : 736);
   }
   ctx.font = `500 36px ${body}`;
   line(ROUND_TEXT[c.round][0], 814);
