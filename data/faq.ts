@@ -90,7 +90,7 @@ export const faqs: QA[] = [
   },
   {
     q: "Will food and accommodation be provided?",
-    a: `Yes, food is included in the ₹${FINALE_FEE_INR} final-round fee: ${FEE_INCLUDES}. Accommodation is arranged on request at an additional cost: shortlisted teams can request it in the participant dashboard, or call or message ${NUMBERS} in advance.`,
+    a: `Yes, food is included in the ₹${FINALE_FEE_INR} final-round fee: ${FEE_INCLUDES}. Accommodation is available only for the nights of 4 and 6 February, on request at an additional cost: shortlisted teams can request it in the participant dashboard, or call or message ${NUMBERS} in advance.`,
     keywords: ["food", "accommodation", "stay", "hostel", "room", "meals", "tea", "coffee", "snacks", "breakfast", "lunch", "dinner", "sleep", "lodging"],
   },
   {

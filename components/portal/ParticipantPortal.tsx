@@ -560,7 +560,7 @@ function AccommodationCard({ dash, onRequest }: { dash: Dashboard; onRequest?: (
         <Icon name="home" /> Need accommodation?
       </h2>
       <p style={{ margin: "8px 0 0" }}>
-        <b>Tell us before you come.</b> Accommodation is arranged only for those who ask in advance, and it has an <b>additional cost</b>: it is not part of the ₹{dash.config.fee_inr} entry fee.
+        <b>Tell us before you come.</b> Accommodation is available only for the <b>nights of 4 and 6 February</b>, for those who ask in advance, and it has an <b>additional cost</b>: it is not part of the ₹{dash.config.fee_inr} entry fee.
       </p>
       <ol className="ops-steps" style={{ margin: "14px 0" }}>
         <li>Send the accommodation request, or call or WhatsApp an official number.</li>

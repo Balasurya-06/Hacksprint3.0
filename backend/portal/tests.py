@@ -505,7 +505,7 @@ class TeamNamesTests(Base):
 
 
 class StayTests(Base):
-    BODY = {"men": 1, "women": 1, "nights": 2, "arrive_at": "2027-02-04T20:30", "phone": "9876543210", "note": "Late train"}
+    BODY = {"men": 1, "women": 1, "dates": ["2027-02-04", "2027-02-06"], "arrive_at": "2027-02-04T20:30", "phone": "9876543210", "note": "Late train"}
 
     def test_one_request_per_team_arranged_by_staff(self):
         lead, mate = self.login_member("arun@example.com"), self.login_member("bala@example.com")
@@ -524,6 +524,17 @@ class StayTests(Base):
         self.assertEqual(lead.get("/api/me/stay").json()["stay"]["reply"], "Boys hostel")
         self.assertEqual(self.post(lead, "/api/me/stay", self.BODY).status_code, 409)  # locked once arranged
         self.assertEqual(lead.delete("/api/me/stay").status_code, 409)
+
+    def test_only_the_nights_of_4_and_6_february(self):
+        lead = self.login_member("arun@example.com")
+        for dates in (["2027-02-04"], ["2027-02-06"], ["2027-02-04", "2027-02-06"]):
+            r = self.post(lead, "/api/me/stay", {**self.BODY, "dates": dates})
+            self.assertEqual(r.status_code, 200, r.content)
+            self.assertEqual((r.json()["stay"]["dates"], r.json()["stay"]["nights"]), (dates, len(dates)))
+        for dates in ([], None, "2027-02-04", ["2027-02-05"], ["2027-02-04", "2027-02-05"], [{}]):
+            self.assertEqual(self.post(lead, "/api/me/stay", {**self.BODY, "dates": dates}).status_code, 400, dates)
+        for arrive in ("2027-02-03T20:00", "2027-02-06T10:00", "soon"):
+            self.assertEqual(self.post(lead, "/api/me/stay", {**self.BODY, "arrive_at": arrive}).status_code, 400, arrive)
 
     def test_cancel(self):
         lead = self.login_member("arun@example.com")

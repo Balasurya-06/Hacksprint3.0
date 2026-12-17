@@ -2,6 +2,7 @@
 
 import os
 import time
+from datetime import datetime
 
 from django.core import serializers
 from django.db import IntegrityError, connection, transaction
@@ -39,6 +40,33 @@ def _int(data: dict, key: str, label: str, low: int, high: int) -> int:
 
 
 # ── Accommodation ──────────────────────────────────────────────────────
+# The only nights with accommodation: before the event, and after it ends. The night of 5 Feb is the hackathon.
+STAY_BEFORE, STAY_AFTER = "2027-02-04", "2027-02-06"
+
+
+def _stay_dates(s: StayRequest) -> list[str]:
+    """Which nights a request covers, worked out from the saved night count and arrival time."""
+    if s.nights >= 2:
+        return [STAY_BEFORE, STAY_AFTER]
+    return [STAY_AFTER if timezone.localtime(s.arrive_at).date().isoformat() >= STAY_AFTER else STAY_BEFORE]
+
+
+def _clean_stay_dates(data: dict) -> dict:
+    dates = data.get("dates")
+    if not isinstance(dates, list) or not dates or any(d not in (STAY_BEFORE, STAY_AFTER) for d in dates):
+        raise ApiError("Choose the night of 4 February, 6 February, or both.")
+    if STAY_BEFORE not in dates:  # already on campus for the event, so there's no arrival time to ask for
+        return {"nights": 1, "arrive_at": timezone.make_aware(datetime(2027, 2, 6, 18, 0))}
+    arrive = parse_datetime(clean_text(data.get("arrive_at"), "Arrival time", max_len=40))
+    if arrive is None:
+        raise ApiError("Arrival time is not valid.")
+    if timezone.is_naive(arrive):
+        arrive = timezone.make_aware(arrive)
+    if not timezone.make_aware(datetime(2027, 2, 4)) <= arrive <= timezone.make_aware(datetime(2027, 2, 5, 9, 0)):
+        raise ApiError("For the night of 4 February, arrive between 4 February and 9 AM on 5 February.")
+    return {"nights": len(set(dates)), "arrive_at": arrive}
+
+
 def _stay_dict(s: StayRequest | None) -> dict | None:
     if s is None:
         return None
@@ -47,6 +75,7 @@ def _stay_dict(s: StayRequest | None) -> dict | None:
         "men": s.men,
         "women": s.women,
         "nights": s.nights,
+        "dates": _stay_dates(s),
         "arrive_at": iso(s.arrive_at),
         "phone": s.phone,
         "note": s.note,
@@ -69,14 +98,10 @@ def my_stay(request):
     fields = {}
     if request.method == "POST":
         data = read_json(request)
-        arrive = parse_datetime(clean_text(data.get("arrive_at"), "Arrival time", max_len=40))
-        if arrive is None:
-            raise ApiError("Arrival time is not valid.")
         fields = {
+            **_clean_stay_dates(data),
             "men": _int(data, "men", "Men", 0, 10),
             "women": _int(data, "women", "Women", 0, 10),
-            "nights": _int(data, "nights", "Nights", 1, 5),
-            "arrive_at": timezone.make_aware(arrive) if timezone.is_naive(arrive) else arrive,
             "phone": clean_phone(data.get("phone"), "Phone", required=True),
             "note": clean_text(data.get("note"), "Note", max_len=300, required=False),
         }

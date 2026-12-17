@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorText, formatDate } from "@/lib/api";
-import { STAY_BADGE, STAY_LABEL, STAY_STATUSES, type Stay, type StayStatus } from "@/lib/stay";
+import { STAY_BADGE, STAY_BEFORE, STAY_LABEL, STAY_NIGHTS, STAY_STATUSES, stayNights, type Stay, type StayStatus } from "@/lib/stay";
 import { whatsappLink } from "@/lib/contacts";
 import { Modal, Notice } from "./shared";
 
@@ -28,7 +28,10 @@ export default function StayTab() {
   const shown = useMemo(() => (rows || []).filter((r) => show === "all" || r.status === show), [rows, show]);
   const beds = useMemo(() => {
     const live = (rows || []).filter((r) => r.status !== "declined");
-    return { men: live.reduce((n, r) => n + r.men, 0), women: live.reduce((n, r) => n + r.women, 0) };
+    // Beds needed on each night, e.g. "12 / 8".
+    const perNight = (who: "men" | "women") =>
+      STAY_NIGHTS.map((night) => live.filter((r) => r.dates.includes(night.date)).reduce((n, r) => n + r[who], 0)).join(" / ");
+    return { men: perNight("men"), women: perNight("women") };
   }, [rows]);
 
   if (!rows) return error ? <Notice kind="error">{error}</Notice> : <div className="ops-spinner" />;
@@ -39,8 +42,8 @@ export default function StayTab() {
       {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
       <div className="ops-grid ops-grid--stats" style={{ marginBottom: 16 }}>
         <div className={`ops-stat ${count("requested") ? "ops-stat--warn" : ""}`}><b>{count("requested")}</b><span>Waiting for you</span></div>
-        <div className="ops-stat"><b>{beds.men}</b><span>Men&apos;s beds</span></div>
-        <div className="ops-stat"><b>{beds.women}</b><span>Women&apos;s beds</span></div>
+        <div className="ops-stat"><b>{beds.men}</b><span>Men&apos;s beds (4 / 6 Feb)</span></div>
+        <div className="ops-stat"><b>{beds.women}</b><span>Women&apos;s beds (4 / 6 Feb)</span></div>
         <div className="ops-stat ops-stat--good"><b>{count("paid")}</b><span>Teams paid</span></div>
       </div>
       <div className="ops-toolbar">
@@ -57,8 +60,8 @@ export default function StayTab() {
             {shown.map((r) => (
               <tr key={r.id}>
                 <td data-label="Team"><b>{r.team_name}</b><div className="ops-small ops-mono">{r.team_code}{r.team_status !== "shortlisted" ? ` · ${r.team_status}` : ""}</div></td>
-                <td data-label="People">{r.men} men · {r.women} women<div className="ops-small">{r.nights} night{r.nights > 1 ? "s" : ""}</div></td>
-                <td data-label="Arrival">{formatDate(r.arrive_at)}{r.note && <div className="ops-small">{r.note}</div>}</td>
+                <td data-label="People">{r.men} men · {r.women} women<div className="ops-small">Night of {stayNights(r.dates)}</div></td>
+                <td data-label="Arrival">{r.dates.includes(STAY_BEFORE) ? formatDate(r.arrive_at) : "Already at the event"}{r.note && <div className="ops-small">{r.note}</div>}</td>
                 <td data-label="Contact">{r.requested_by || "—"}<div className="ops-small"><a className="ops-link" href={`tel:${r.phone}`}>{r.phone}</a></div></td>
                 <td data-label="Status"><span className={`ops-badge ops-badge--${STAY_BADGE[r.status]}`}>{STAY_LABEL[r.status]}</span>{r.reply && <div className="ops-small" style={{ marginTop: 4 }}>{r.reply}</div>}</td>
                 <td data-label="Actions">
