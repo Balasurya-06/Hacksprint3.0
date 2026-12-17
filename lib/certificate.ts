@@ -1,9 +1,10 @@
 import qrcode from "qrcode-generator";
+import { SPONSORS, TIER_LABEL, type Tier } from "./sponsors";
 
 /* Participation certificate: A4 landscape, drawn on a canvas so the preview and the
    downloaded image are the same. The QR opens the public page that confirms it. */
 
-export type CertificateData = { code: string; name: string; college: string; team_name: string; issued_at: string };
+export type CertificateData = { code: string; name: string; college: string; team_name: string; issued_at: string; round: "first" | "final" };
 
 export const CERT_W = 2000;
 export const CERT_H = 1414;
@@ -11,6 +12,24 @@ const SITE = "https://www.hacksprint.tech";
 const INK = "#17110f";
 const RED = "#c9141a";
 const SOFT = "#6b5d57";
+
+/* Sponsors printed on every certificate, with the plate colour each logo file is made for. */
+const CERT_SPONSORS: { tier: Tier; label: string; plate: string }[] = [
+  { tier: "diamond", label: "Diamond Sponsor", plate: "#070d1a" },
+  { tier: "platinum", label: "Platinum Sponsor", plate: "#fff" },
+  { tier: "organizer", label: TIER_LABEL.organizer, plate: INK },
+];
+
+const ROUND_TEXT: Record<CertificateData["round"], [string, string]> = {
+  final: [
+    "took part in the final round of HackSprint 3.0, a 36-hour national-level hackathon",
+    "held on 5–6 February 2027 at Karpagam Academy of Higher Education, Coimbatore.",
+  ],
+  first: [
+    "took part in the first round (idea submission) of HackSprint 3.0, a national-level hackathon",
+    "organised by Karpagam Academy of Higher Education, Coimbatore, in November–December 2026.",
+  ],
+};
 
 function cssFont(variable: string, fallback: string) {
   const name = getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
@@ -32,9 +51,11 @@ export async function drawCertificate(canvas: HTMLCanvasElement, c: CertificateD
   const display = cssFont("--font-anton", "Impact, sans-serif");
   const body = cssFont("--font-inter", "system-ui, sans-serif");
   const mono = cssFont("--font-jetbrains", "monospace");
-  const [logo, kahe] = await Promise.all([
+  const sponsors = CERT_SPONSORS.map((c) => ({ ...c, sponsor: SPONSORS.find((s) => s.tier === c.tier)! }));
+  const [logo, kahe, sponsorLogos] = await Promise.all([
     loadImage("/3.0.png"),
     loadImage("/Sponsor/kahe.png"),
+    Promise.all(sponsors.map((s) => loadImage(s.sponsor.src))),
     document.fonts.load(`80px ${display}`),
     document.fonts.load(`500 40px ${body}`),
     document.fonts.load(`700 30px ${mono}`),
@@ -63,63 +84,81 @@ export async function drawCertificate(canvas: HTMLCanvasElement, c: CertificateD
   };
 
   // Logos on one centred row, on dark/white plates so each stays readable.
-  const rowY = 122;
-  const plate = (img: HTMLImageElement, x: number, w: number, bg: string) => {
+  const plate = (img: HTMLImageElement, x: number, w: number, bg: string, y = 112, h = 130, zoom = 1) => {
     ctx.fillStyle = bg;
     ctx.beginPath();
-    ctx.roundRect(x, rowY, w, 130, 16);
+    ctx.roundRect(x, y, w, h, 16);
     ctx.fill();
-    const scale = Math.min((w - 36) / img.naturalWidth, 100 / img.naturalHeight);
-    ctx.drawImage(img, x + (w - img.naturalWidth * scale) / 2, rowY + (130 - img.naturalHeight * scale) / 2, img.naturalWidth * scale, img.naturalHeight * scale);
+    const scale = Math.min((w - 36) / img.naturalWidth, (h - 26) / img.naturalHeight) * zoom;
+    ctx.drawImage(img, x + (w - img.naturalWidth * scale) / 2, y + (h - img.naturalHeight * scale) / 2, img.naturalWidth * scale, img.naturalHeight * scale);
   };
-  if (logo) plate(logo, kahe ? cx - 290 : cx - 135, 270, INK);
+  if (logo) plate(logo, kahe ? cx - 290 : cx - 135, 270, INK, 112, 130, 1.3); // zoom: the file has wide empty margins
   if (kahe) plate(kahe, logo ? cx + 20 : cx - 135, 270, "#fff");
 
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
   ctx.font = `116px ${display}`;
-  line("CERTIFICATE OF PARTICIPATION", 412, INK);
+  line("CERTIFICATE OF PARTICIPATION", 384, INK);
   ctx.font = `500 34px ${body}`;
-  line("This is to certify that", 506);
+  line("This is to certify that", 450);
 
-  fit(c.name.toUpperCase(), 1600, 150, 60, (px) => `${px}px ${display}`);
-  line(c.name.toUpperCase(), 676, RED);
+  fit(c.name.toUpperCase(), 1600, 136, 60, (px) => `${px}px ${display}`);
+  line(c.name.toUpperCase(), 610, RED);
   ctx.strokeStyle = "rgba(23,17,15,0.25)";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(cx - 620, 712);
-  ctx.lineTo(cx + 620, 712);
+  ctx.moveTo(cx - 620, 642);
+  ctx.lineTo(cx + 620, 642);
   ctx.stroke();
 
   if (c.college) {
     fit(`of ${c.college}`, 1500, 38, 24, (px) => `600 ${px}px ${body}`);
-    line(`of ${c.college}`, 776, INK);
+    line(`of ${c.college}`, 700, INK);
   }
-  fit(`as a member of team “${c.team_name}”`, 1500, 36, 24, (px) => `500 ${px}px ${body}`);
-  line(`as a member of team “${c.team_name}”`, 836);
+  if (c.team_name) {
+    fit(`as a member of team “${c.team_name}”`, 1500, 36, 24, (px) => `500 ${px}px ${body}`);
+    line(`as a member of team “${c.team_name}”`, 758);
+  }
   ctx.font = `500 36px ${body}`;
-  line("took part in the final round of HackSprint 3.0, a 36-hour national-level hackathon", 892);
-  line("held on 5–6 February 2027 at Karpagam Academy of Higher Education, Coimbatore.", 946);
+  line(ROUND_TEXT[c.round][0], 814);
+  line(ROUND_TEXT[c.round][1], 864);
+
+  // Sponsors: one labelled plate each. Without its logo file, a sponsor is still named.
+  const plateW = 350;
+  const gap = 60;
+  const left = cx - (plateW * sponsors.length + gap * (sponsors.length - 1)) / 2;
+  sponsors.forEach((s, i) => {
+    const x = left + i * (plateW + gap);
+    const img = sponsorLogos[i];
+    ctx.textAlign = "center";
+    ctx.font = `700 22px ${mono}`;
+    ctx.fillStyle = RED;
+    ctx.fillText(s.label.toUpperCase(), x + plateW / 2, 936);
+    if (img) return plate(img, x, plateW, s.plate, 956, 112);
+    ctx.font = `700 40px ${body}`;
+    ctx.fillStyle = INK;
+    ctx.fillText(s.sponsor.name, x + plateW / 2, 1026);
+  });
 
   // Bottom row: who issued it on the left, QR on the right.
   ctx.textAlign = "left";
   ctx.fillStyle = INK;
   ctx.font = `700 30px ${body}`;
-  ctx.fillText("Organised by", 150, 1120);
+  ctx.fillText("Organised by", 150, 1190);
   ctx.font = `500 30px ${body}`;
   ctx.fillStyle = SOFT;
-  ctx.fillText("Department of Computer Science & Engineering", 150, 1166);
-  ctx.fillText("and the Metaverse Students Association, KAHE", 150, 1208);
+  ctx.fillText("Department of Computer Science & Engineering", 150, 1236);
+  ctx.fillText("and the Metaverse Students Association, KAHE", 150, 1278);
 
   const url = `${SITE}/verify?code=${c.code}`;
   const qr = qrcode(0, "M");
   qr.addData(url);
   qr.make();
   const n = qr.getModuleCount();
-  const cell = Math.floor(210 / n);
+  const cell = Math.floor(190 / n);
   const size = cell * n;
   const qx = CERT_W - 150 - size;
-  const qy = 1050;
+  const qy = 1118;
   ctx.fillStyle = "#fff";
   ctx.fillRect(qx - 16, qy - 16, size + 32, size + 32);
   ctx.fillStyle = INK;

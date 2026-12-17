@@ -281,6 +281,25 @@ class Certificate(models.Model):
     issued_at = models.DateTimeField(auto_now_add=True)
 
 
+def new_first_round_code() -> str:
+    return "HS3R-" + "".join(secrets.choice(PASS_ALPHABET) for _ in range(10))
+
+
+class FirstRoundParticipant(models.Model):
+    """Someone who took part in round 1. They have no login: their registered email gets them a certificate."""
+
+    email = models.EmailField(max_length=254, unique=True)
+    name = models.CharField(max_length=80)
+    college = models.CharField(max_length=120, blank=True, default="")
+    team_name = models.CharField(max_length=80, blank=True, default="")
+    code = models.CharField(max_length=20, unique=True, default=new_first_round_code)
+    issued_at = models.DateTimeField(null=True, blank=True)  # first time they opened their certificate
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["team_name", "id"]
+
+
 class LoginCode(models.Model):
     """No longer used (logins use shared passwords); the table is kept so old data isn't dropped."""
 

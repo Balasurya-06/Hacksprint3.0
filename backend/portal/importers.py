@@ -9,7 +9,7 @@ import io
 import re
 from decimal import Decimal, InvalidOperation
 
-from .security import ApiError
+from .security import ApiError, clean_email, clean_name, clean_text
 
 MAX_ROWS = 5000
 
@@ -228,6 +228,28 @@ def _team_rows_long(rows: list[dict]) -> list[dict]:
             }
         )
     return list(teams.values())
+
+
+def first_round_rows(rows: list[dict]) -> tuple[list[dict], list[str]]:
+    """Everyone in the file → [{email, name, college, team_name}], plus a note for each row skipped."""
+    out, errors = {}, []
+    for team in team_rows(rows):
+        for m in team["members"]:
+            try:
+                person = {
+                    "email": clean_email(m["email"]),
+                    "name": clean_name(m["name"]),
+                    "college": clean_text(m["college"], "College", max_len=120, required=False),
+                    "team_name": clean_text(team["team_name"], "Team name", max_len=80, required=False),
+                }
+            except ApiError as exc:
+                errors.append(f"Row {m['row']}: {exc.message} Skipped.")
+                continue
+            if person["email"] in out:
+                errors.append(f"Row {m['row']}: {person['email']} is in this file twice, skipped.")
+                continue
+            out[person["email"]] = person
+    return list(out.values()), errors
 
 
 # ── Excel template ─────────────────────────────────────────────────────

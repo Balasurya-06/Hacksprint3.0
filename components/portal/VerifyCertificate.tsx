@@ -42,8 +42,8 @@ export default function VerifyCertificate() {
           <dl className="ops-kv" style={{ marginTop: 18 }}>
             <dt>Name</dt><dd><b>{state.cert.name}</b></dd>
             <dt>College</dt><dd>{state.cert.college || "—"}</dd>
-            <dt>Team</dt><dd>{state.cert.team_name}</dd>
-            <dt>Event</dt><dd>Final round, 5–6 February 2027</dd>
+            <dt>Team</dt><dd>{state.cert.team_name || "—"}</dd>
+            <dt>Event</dt><dd>{state.cert.round === "first" ? "Round 1, idea submission" : "Final round, 5–6 February 2027"}</dd>
             <dt>Issued</dt><dd>{formatDate(state.cert.issued_at, false)}</dd>
             <dt>Code</dt><dd className="ops-mono">{state.cert.code}</dd>
           </dl>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, errorText, formatDate } from "@/lib/api";
+import FirstRoundCard from "./FirstRoundCard";
 import { Notice } from "./shared";
 
 type Data = {
@@ -34,6 +35,7 @@ export default function FeedbackTab({ isAdmin }: { isAdmin: boolean }) {
   return (
     <>
       {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
+      {isAdmin && <FirstRoundCard />}
       <div className={`ops-alert ${data.open ? "ops-alert--ok" : "ops-alert--warn"}`} style={{ marginBottom: 16 }}>
         <p style={{ margin: "0 0 10px" }}>
           {data.open

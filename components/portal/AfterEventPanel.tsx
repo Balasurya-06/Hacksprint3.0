@@ -1,8 +1,9 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
-import { CERT_H, CERT_W, drawCertificate, type CertificateData } from "@/lib/certificate";
+import type { CertificateData } from "@/lib/certificate";
+import CertificateView from "./CertificateView";
 
 type After = { open: boolean; checked_in: boolean; feedback: { rating: number; liked: string; improve: string } | null };
 
@@ -78,51 +79,17 @@ function FeedbackForm({ onSent }: { onSent: (a: After) => void }) {
 function CertificateCard() {
   const [cert, setCert] = useState<CertificateData | null>(null);
   const [error, setError] = useState("");
-  const [ready, setReady] = useState(false);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     api<CertificateData>("me/certificate").then(setCert).catch((e) => setError(errorText(e)));
   }, []);
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!cert || !canvas) return;
-    let alive = true;
-    drawCertificate(canvas, cert)
-      .then(() => alive && setReady(true))
-      .catch(() => alive && setError("The certificate couldn't be drawn. Reload the page."));
-    return () => {
-      alive = false;
-    };
-  }, [cert]);
-
-  const download = () =>
-    canvasRef.current?.toBlob((blob) => {
-      if (!blob || !cert) return;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `HackSprint3-Certificate-${cert.name.replace(/[^A-Za-z0-9]+/g, "-")}.png`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-    }, "image/png");
 
   return (
     <div className="ops-card ops-form">
       <h2 className="ops-h2">Your certificate</h2>
       {error && <div className="ops-alert ops-alert--error">{error}</div>}
       {!cert && !error && <div className="ops-spinner" aria-label="Loading certificate" />}
-      {cert && (
-        <>
-          <canvas ref={canvasRef} width={CERT_W} height={CERT_H} className="ops-pass-canvas" aria-label={`Participation certificate for ${cert.name}`} />
-          <div className="ops-actions" style={{ justifyContent: "center" }}>
-            <button className="ops-btn ops-btn--primary" onClick={download} disabled={!ready}>Download certificate (PNG)</button>
-          </div>
-          <p className="ops-small" style={{ textAlign: "center" }}>
-            Anyone can scan its QR code to check that it&apos;s genuine. Name spelt wrong? Contact the organisers before you share it.
-          </p>
-        </>
-      )}
+      {cert && <CertificateView cert={cert} />}
     </div>
   );
 }

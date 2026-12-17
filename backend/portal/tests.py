@@ -14,7 +14,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from .models import CollegeReceipt, EntryPass, EventConfig, Member, PaymentSubmission, SiteConfig, StaffProfile, StayRequest, Team
+from .models import CollegeReceipt, EntryPass, EventConfig, FirstRoundParticipant, Member, PaymentSubmission, SiteConfig, StaffProfile, StayRequest, Team
 
 PASSWORD = "common-test-pass"
 ADMIN_PASSWORD = "Adm#in!te$t@4X"
@@ -541,6 +541,48 @@ class StayTests(Base):
         self.post(lead, "/api/me/stay", self.BODY)
         self.assertIsNone(lead.delete("/api/me/stay").json()["stay"])
         self.assertEqual(StayRequest.objects.count(), 0)
+
+
+class FirstRoundCertificateTests(Base):
+    URL = "/api/certificates/first-round"
+    CSV = (
+        b"Team Name,Name,Email,College\n"
+        b"Null Squad,Divya R,Divya@example.com,PSG Tech\n"
+        b"Null Squad,Ezhil V,ezhil@example.com,PSG Tech\n"
+        b"Viagra Coders,Arun Kumar,arun@example.com,KAHE\n"
+        b"Null Squad,No Email,,PSG Tech\n"
+    )
+
+    def upload(self, csv=None):
+        return self.login_staff().post("/api/admin/first-round", {"file": SimpleUploadedFile("r1.csv", csv or self.CSV)})
+
+    def test_email_gets_certificate_that_verifies(self):
+        r = self.upload()
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()["created"], len(r.json()["errors"])), (3, 1))
+        code = FirstRoundParticipant.objects.get(email="divya@example.com").code
+        self.assertEqual(self.c().get(f"/api/certificates/{code}").status_code, 404)  # not opened yet
+        cert = self.post(self.c(), self.URL, {"email": " DIVYA@example.com "})
+        self.assertEqual(cert.status_code, 200, cert.content)
+        self.assertEqual((cert.json()["name"], cert.json()["team_name"], cert.json()["round"]), ("Divya R", "Null Squad", "first"))
+        self.assertNotIn("email", cert.json())
+        self.assertEqual(self.c().get(f"/api/certificates/{code}").json()["name"], "Divya R")
+        self.assertEqual(self.post(self.c(), self.URL, {"email": "nobody@example.com"}).status_code, 404)
+        # Correcting a name keeps the code already printed on downloaded certificates.
+        r = self.upload(self.CSV.replace(b"Divya R", b"Divya Ram"))
+        self.assertEqual((r.json()["created"], r.json()["updated"], r.json()["issued"]), (0, 3, 1))
+        self.assertEqual(self.c().get(f"/api/certificates/{code}").json()["name"], "Divya Ram")
+
+    def test_finalists_and_early_visitors_are_refused(self):
+        self.upload()
+        self.assertEqual(self.post(self.c(), self.URL, {"email": "arun@example.com"}).status_code, 403)  # shortlisted
+        SiteConfig.objects.update(results_published=False)
+        self.assertEqual(self.post(self.c(), self.URL, {"email": "divya@example.com"}).status_code, 403)
+
+    def test_admin_only_and_clear(self):
+        self.assertEqual(self.login_staff("gate1", "another-long-password-123").get("/api/admin/first-round").status_code, 403)
+        self.upload()
+        self.assertEqual(self.login_staff().delete("/api/admin/first-round").json()["total"], 0)
 
 
 class EventDayTests(Base):

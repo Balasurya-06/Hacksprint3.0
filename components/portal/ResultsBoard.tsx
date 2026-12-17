@@ -76,6 +76,12 @@ export default function ResultsBoard() {
           </div>
           {filter(data.shortlisted).length === 0 && <div className="ops-empty">No team matches “{q}”.</div>}
 
+          <div className="ops-card" style={{ marginTop: 28 }}>
+            <h2 className="ops-h2">Not selected this time?</h2>
+            <p className="ops-muted" style={{ margin: "6px 0 14px" }}>Thank you for taking part. Your round 1 participation certificate is ready.</p>
+            <Link href="/certificate" className="ops-btn">Get my round 1 certificate →</Link>
+          </div>
+
           {data.waitlist.length > 0 && (
             <section style={{ marginTop: 40 }}>
               <h2 className="ops-h2">Waitlist</h2>
