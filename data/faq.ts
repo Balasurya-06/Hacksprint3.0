@@ -194,7 +194,7 @@ export const chatbotOnly: QA[] = [
   },
   {
     q: "Will participants get certificates?",
-    a: "Yes. Teams not selected for the final round can download a round 1 participation certificate at hacksprint.tech/certificate with their name and team name, once the results are announced. Finalists get theirs in the participant dashboard after the event.",
+    a: "Yes. Teams not selected for the final round can download a round 1 participation certificate at hacksprint.tech/certificate with their name and team name, once the organisers open downloads. Finalists get theirs in the participant dashboard after the event.",
     keywords: ["certificate", "certificates", "recognition", "participation", "proof"],
   },
   {

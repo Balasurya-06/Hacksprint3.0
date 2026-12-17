@@ -547,6 +547,10 @@ class FirstRoundCertificateTests(Base):
     URL = "/api/certificates/first-round"
     ME = {"name": "Divya R", "team_name": "Null Squad"}
 
+    def setUp(self):
+        super().setUp()
+        EventConfig(first_round_open=True).save()
+
     def test_name_and_team_get_a_certificate_counted_once(self):
         me, admin = self.c(), self.login_staff()
         r = self.post(me, self.URL, self.ME)
@@ -564,12 +568,19 @@ class FirstRoundCertificateTests(Base):
         self.assertEqual(admin.delete(f"/api/admin/first-round/{data['latest'][0]['id']}").status_code, 200)
         self.assertEqual(me.get(f"/api/certificates/{code}").status_code, 404)
 
-    def test_needs_both_names_and_published_results(self):
+    def test_needs_both_names_and_open_downloads(self):
         for bad in ({"name": "", "team_name": "X1"}, {"name": "Divya R", "team_name": ""}, {}):
             self.assertEqual(self.post(self.c(), self.URL, bad).status_code, 400)
-        SiteConfig.objects.update(results_published=False)
+        admin, gate = self.login_staff(), self.login_staff("gate1", "another-long-password-123")
+        self.assertEqual(self.post(gate, "/api/admin/event", {"first_round_open": False}, method="patch").status_code, 403)
+        r = self.post(admin, "/api/admin/event", {"first_round_open": False}, method="patch")
+        self.assertIs(r.json()["first_round_open"], False)
         self.assertEqual(self.post(self.c(), self.URL, self.ME).status_code, 403)
         self.assertEqual(FirstRoundCertificate.objects.count(), 0)
+        SiteConfig.objects.update(results_published=False)  # the switch doesn't depend on the results
+        self.post(admin, "/api/admin/event", {"first_round_open": True}, method="patch")
+        self.assertIs(admin.get("/api/admin/first-round").json()["open"], True)
+        self.assertEqual(self.post(self.c(), self.URL, self.ME).status_code, 200)
 
     def test_staff_only(self):
         self.assertEqual(self.c().get("/api/admin/first-round").status_code, 401)

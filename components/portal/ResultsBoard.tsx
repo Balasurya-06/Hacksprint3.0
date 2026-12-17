@@ -78,7 +78,7 @@ export default function ResultsBoard() {
 
           <div className="ops-card" style={{ marginTop: 28 }}>
             <h2 className="ops-h2">Not selected this time?</h2>
-            <p className="ops-muted" style={{ margin: "6px 0 14px" }}>Thank you for taking part. Your round 1 participation certificate is ready.</p>
+            <p className="ops-muted" style={{ margin: "6px 0 14px" }}>Thank you for taking part. You can get a round 1 participation certificate with your name and team name.</p>
             <Link href="/certificate" className="ops-btn">Get my round 1 certificate →</Link>
           </div>
 

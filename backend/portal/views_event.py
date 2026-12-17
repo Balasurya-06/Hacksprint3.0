@@ -286,14 +286,14 @@ def _first_round_dict(c: FirstRoundCertificate) -> dict:
 
 @api_view(["POST"])
 def first_round_certificate(request):
-    """Public: name + team name → a round 1 certificate, once the results are out."""
+    """Public: name + team name → a round 1 certificate, while an admin has downloads open."""
     # A whole college can share one IP address, so this limit is loose.
     enforce_limit(f"round1-ip:{client_ip(request)}", 300, 3600)
     data = read_json(request)
     name = clean_name(data.get("name"), "Your name")
     team_name = clean_text(data.get("team_name"), "Team name", min_len=2, max_len=80)
-    if not SiteConfig.load().results_live():
-        raise ApiError("Round 1 certificates open when the final-round results are announced.", 403)
+    if not EventConfig.load().first_round_open:
+        raise ApiError("Certificate downloads aren't open yet. Please check back soon.", 403)
     cert, _ = FirstRoundCertificate.objects.get_or_create(
         person_key=f"{name.casefold()}|{team_name.casefold()}"[:170], defaults={"name": name, "team_name": team_name}
     )
@@ -314,6 +314,7 @@ def first_round_list(request):
     done = FirstRoundCertificate.objects.filter(downloaded_at__isnull=False).order_by("-downloaded_at")
     return JsonResponse(
         {
+            "open": EventConfig.load().first_round_open,
             "downloaded": done.count(),
             "teams": len({t.casefold() for t in done.values_list("team_name", flat=True)}),
             "latest": [{"id": c.id, "name": c.name, "team_name": c.team_name, "code": c.code, "downloaded_at": iso(c.downloaded_at)} for c in done[:500]],
@@ -359,6 +360,8 @@ def event_config(request):
         data = read_json(request)
         if "certificates_open" in data:
             cfg.certificates_open = data["certificates_open"] is True
+        if "first_round_open" in data:
+            cfg.first_round_open = data["first_round_open"] is True
         if "meals" in data:
             if not isinstance(data["meals"], list) or len(data["meals"]) > 20:
                 raise ApiError("List up to 20 meals, one per line.")
@@ -372,8 +375,8 @@ def event_config(request):
                 raise ApiError(f"Already served, so it can't be renamed or removed: {', '.join(sorted(gone))[:150]}", 409)
             cfg.meals = names
         cfg.save()
-        audit(request, "event_settings_updated", "", certificates_open=cfg.certificates_open, meals=len(cfg.meals))
-    return JsonResponse({"meals": cfg.meals, "certificates_open": cfg.certificates_open})
+        audit(request, "event_settings_updated", "", certificates_open=cfg.certificates_open, first_round_open=cfg.first_round_open, meals=len(cfg.meals))
+    return JsonResponse({"meals": cfg.meals, "certificates_open": cfg.certificates_open, "first_round_open": cfg.first_round_open})
 
 
 @api_view(["GET"])

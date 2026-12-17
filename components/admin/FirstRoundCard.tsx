@@ -5,7 +5,7 @@ import { api, errorText, formatDate } from "@/lib/api";
 import { Notice } from "./shared";
 
 type Row = { id: number; name: string; team_name: string; code: string; downloaded_at: string };
-type Data = { downloaded: number; teams: number; latest: Row[] };
+type Data = { open: boolean; downloaded: number; teams: number; latest: Row[] };
 const PAGE = "https://www.hacksprint.tech/certificate";
 
 /* Round 1 certificates are open to anyone at /certificate; this shows who has downloaded one. */
@@ -17,6 +17,17 @@ export default function FirstRoundCard({ isAdmin }: { isAdmin: boolean }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  const toggle = async () => {
+    if (!data) return;
+    setError("");
+    try {
+      const r = await api<{ first_round_open: boolean }>("admin/event", { method: "PATCH", body: { first_round_open: !data.open } });
+      setData({ ...data, open: r.first_round_open });
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
 
   const remove = async (r: Row) => {
     if (!window.confirm(`Remove the certificate of ${r.name} (${r.team_name})? Its QR code will stop working.`)) return;
@@ -35,11 +46,15 @@ export default function FirstRoundCard({ isAdmin }: { isAdmin: boolean }) {
         <button className="ops-btn ops-btn--sm" onClick={load}>↻ Refresh</button>
       </div>
       <p className="ops-small">
-        Share this page: <a className="ops-link" href="/certificate" target="_blank">{PAGE}</a>. It opens when the results are announced. Anyone can enter a name and team name, so these aren&apos;t checked.
+        Share this page: <a className="ops-link" href="/certificate" target="_blank">{PAGE}</a>. Anyone can enter a name and team name, so these aren&apos;t checked.
       </p>
       {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
       {data && (
         <>
+          <div className={`ops-alert ${data.open ? "ops-alert--ok" : "ops-alert--warn"}`}>
+            <p style={{ margin: isAdmin ? "0 0 10px" : 0 }}>{data.open ? "Downloads are open. Anyone with the link can get a certificate." : "Downloads are closed. Participants are told to check back soon."}</p>
+            {isAdmin && <button className="ops-btn ops-btn--sm" onClick={toggle}>{data.open ? "Close downloads" : "Open downloads"}</button>}
+          </div>
           <div className="ops-grid ops-grid--stats">
             <div className="ops-stat ops-stat--good"><b>{data.downloaded}</b><span>Members downloaded</span></div>
             <div className="ops-stat"><b>{data.teams}</b><span>Teams</span></div>

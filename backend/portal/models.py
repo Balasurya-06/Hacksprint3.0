@@ -212,6 +212,8 @@ class EventConfig(models.Model):
 
     meals = models.JSONField(default=default_meals, blank=True)
     certificates_open = models.BooleanField(default=False)
+    # Round 1 certificates at /certificate. db_default: the old version keeps working while a deploy is under way.
+    first_round_open = models.BooleanField(default=False, db_default=False)
 
     def save(self, *args, **kwargs):
         self.pk = 1
