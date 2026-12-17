@@ -5,10 +5,14 @@ import { FormEvent, useState } from "react";
 import { api, errorText } from "@/lib/api";
 import type { CertificateData } from "@/lib/certificate";
 import CertificateView from "./CertificateView";
+import StarRating from "./StarRating";
 
 export default function FirstRoundCertificate() {
   const [name, setName] = useState("");
   const [team, setTeam] = useState("");
+  const [rating, setRating] = useState(0);
+  const [liked, setLiked] = useState("");
+  const [improve, setImprove] = useState("");
   const [cert, setCert] = useState<CertificateData | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -18,7 +22,7 @@ export default function FirstRoundCertificate() {
     setBusy(true);
     setError("");
     try {
-      setCert(await api<CertificateData>("certificates/first-round", { body: { name, team_name: team } }));
+      setCert(await api<CertificateData>("certificates/first-round", { body: { name, team_name: team, rating, liked, improve } }));
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -52,8 +56,21 @@ export default function FirstRoundCertificate() {
             <input className="ops-input" required minLength={2} maxLength={80} value={team} onChange={(e) => setTeam(e.target.value)} />
           </label>
           <p className="ops-small">Type them exactly as they should appear on the certificate.</p>
+          <div>
+            <h2 className="ops-h2">How was round 1?</h2>
+            <p className="ops-small">Give us a rating to get your certificate. Comments are optional.</p>
+          </div>
+          <StarRating value={rating} onChange={setRating} />
+          <label className="ops-field">
+            <span>What did you like most? (optional)</span>
+            <textarea className="ops-textarea" maxLength={600} value={liked} onChange={(e) => setLiked(e.target.value)} />
+          </label>
+          <label className="ops-field">
+            <span>What should we do better? (optional)</span>
+            <textarea className="ops-textarea" maxLength={600} value={improve} onChange={(e) => setImprove(e.target.value)} />
+          </label>
           {error && <div className="ops-alert ops-alert--error" role="alert">{error}</div>}
-          <button className="ops-btn ops-btn--primary" disabled={busy}>{busy ? "Making it…" : "Get my certificate"}</button>
+          <button className="ops-btn ops-btn--primary" disabled={busy || !rating}>{busy ? "Making it…" : "Send and get my certificate"}</button>
         </form>
       )}
       <p className="ops-small" style={{ marginTop: 16 }}>

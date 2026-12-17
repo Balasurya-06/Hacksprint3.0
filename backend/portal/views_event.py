@@ -286,16 +286,23 @@ def _first_round_dict(c: FirstRoundCertificate) -> dict:
 
 @api_view(["POST"])
 def first_round_certificate(request):
-    """Public: name + team name → a round 1 certificate, while an admin has downloads open."""
+    """Public: name, team name and feedback → a round 1 certificate, while an admin has downloads open."""
     # A whole college can share one IP address, so this limit is loose.
     enforce_limit(f"round1-ip:{client_ip(request)}", 300, 3600)
     data = read_json(request)
     name = clean_name(data.get("name"), "Your name")
     team_name = clean_text(data.get("team_name"), "Team name", min_len=2, max_len=80)
+    feedback = {
+        "rating": _int(data, "rating", "Rating", 1, 5),
+        "liked": clean_text(data.get("liked"), "Answer", max_len=600, required=False),
+        "improve": clean_text(data.get("improve"), "Answer", max_len=600, required=False),
+    }
     if not EventConfig.load().first_round_open:
         raise ApiError("Certificate downloads aren't open yet. Please check back soon.", 403)
-    cert, _ = FirstRoundCertificate.objects.get_or_create(
-        person_key=f"{name.casefold()}|{team_name.casefold()}"[:170], defaults={"name": name, "team_name": team_name}
+    cert, _ = FirstRoundCertificate.objects.update_or_create(
+        person_key=f"{name.casefold()}|{team_name.casefold()}"[:170],
+        defaults=feedback,
+        create_defaults={"name": name, "team_name": team_name, **feedback},
     )
     return JsonResponse(_first_round_dict(cert))
 
@@ -311,13 +318,20 @@ def first_round_downloaded(request, code: str):
 @api_view(["GET"])
 @staff_required("feedback")
 def first_round_list(request):
-    done = FirstRoundCertificate.objects.filter(downloaded_at__isnull=False).order_by("-downloaded_at")
+    everyone = FirstRoundCertificate.objects.order_by("-created_at")
+    done = everyone.filter(downloaded_at__isnull=False)
     return JsonResponse(
         {
             "open": EventConfig.load().first_round_open,
             "downloaded": done.count(),
             "teams": len({t.casefold() for t in done.values_list("team_name", flat=True)}),
-            "latest": [{"id": c.id, "name": c.name, "team_name": c.team_name, "code": c.code, "downloaded_at": iso(c.downloaded_at)} for c in done[:500]],
+            "total": everyone.count(),
+            "responses": everyone.filter(rating__isnull=False).count(),
+            "average": everyone.aggregate(a=Avg("rating"))["a"],
+            "latest": [
+                {"id": c.id, "name": c.name, "team_name": c.team_name, "code": c.code, "downloaded_at": iso(c.downloaded_at), "rating": c.rating, "liked": c.liked, "improve": c.improve}
+                for c in everyone[:500]
+            ],
         }
     )
 

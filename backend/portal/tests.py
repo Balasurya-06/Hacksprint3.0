@@ -545,7 +545,7 @@ class StayTests(Base):
 
 class FirstRoundCertificateTests(Base):
     URL = "/api/certificates/first-round"
-    ME = {"name": "Divya R", "team_name": "Null Squad"}
+    ME = {"name": "Divya R", "team_name": "Null Squad", "rating": 4, "liked": "The tracks"}
 
     def setUp(self):
         super().setUp()
@@ -558,18 +558,19 @@ class FirstRoundCertificateTests(Base):
         code = r.json()["code"]
         self.assertEqual((r.json()["name"], r.json()["team_name"], r.json()["round"]), ("Divya R", "Null Squad", "first"))
         self.assertEqual(admin.get("/api/admin/first-round").json()["downloaded"], 0)  # only looked at so far
-        again = self.post(me, self.URL, {"name": " divya  r ", "team_name": "NULL SQUAD"})
+        again = self.post(me, self.URL, {"name": " divya  r ", "team_name": "NULL SQUAD", "rating": 5, "improve": "More time"})
         self.assertEqual(again.json()["code"], code)
         for _ in range(2):
             self.assertEqual(self.post(me, f"{self.URL}/{code}/downloaded").status_code, 200)
         data = admin.get("/api/admin/first-round").json()
         self.assertEqual((data["downloaded"], data["teams"], data["latest"][0]["name"]), (1, 1, "Divya R"))
+        self.assertEqual((data["responses"], data["average"], data["latest"][0]["improve"]), (1, 5, "More time"))  # latest answer wins
         self.assertEqual(me.get(f"/api/certificates/{code}").json()["round"], "first")
         self.assertEqual(admin.delete(f"/api/admin/first-round/{data['latest'][0]['id']}").status_code, 200)
         self.assertEqual(me.get(f"/api/certificates/{code}").status_code, 404)
 
     def test_needs_both_names_and_open_downloads(self):
-        for bad in ({"name": "", "team_name": "X1"}, {"name": "Divya R", "team_name": ""}, {}):
+        for bad in ({**self.ME, "name": ""}, {**self.ME, "team_name": ""}, {**self.ME, "rating": 0}, {**self.ME, "rating": 6}, {}):
             self.assertEqual(self.post(self.c(), self.URL, bad).status_code, 400)
         admin, gate = self.login_staff(), self.login_staff("gate1", "another-long-password-123")
         self.assertEqual(self.post(gate, "/api/admin/event", {"first_round_open": False}, method="patch").status_code, 403)

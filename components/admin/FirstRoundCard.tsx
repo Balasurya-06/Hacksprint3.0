@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText, formatDate } from "@/lib/api";
 import { Notice } from "./shared";
 
-type Row = { id: number; name: string; team_name: string; code: string; downloaded_at: string };
-type Data = { open: boolean; downloaded: number; teams: number; latest: Row[] };
+type Row = { id: number; name: string; team_name: string; code: string; downloaded_at: string | null; rating: number | null; liked: string; improve: string };
+type Data = { open: boolean; downloaded: number; teams: number; total: number; responses: number; average: number | null; latest: Row[] };
 const PAGE = "https://www.hacksprint.tech/certificate";
 
 /* Round 1 certificates are open to anyone at /certificate; this shows who has downloaded one. */
@@ -58,19 +58,23 @@ export default function FirstRoundCard({ isAdmin }: { isAdmin: boolean }) {
           <div className="ops-grid ops-grid--stats">
             <div className="ops-stat ops-stat--good"><b>{data.downloaded}</b><span>Members downloaded</span></div>
             <div className="ops-stat"><b>{data.teams}</b><span>Teams</span></div>
+            <div className="ops-stat"><b>{data.average ? data.average.toFixed(1) : "—"}</b><span>Average out of 5</span></div>
+            <div className="ops-stat"><b>{data.responses}</b><span>Feedback received</span></div>
           </div>
           {data.latest.length > 0 && (
             <details>
-              <summary className="ops-link" style={{ cursor: "pointer" }}>See who downloaded{data.downloaded > data.latest.length ? ` (latest ${data.latest.length})` : ""}</summary>
+              <summary className="ops-link" style={{ cursor: "pointer" }}>See names and feedback{data.total > data.latest.length ? ` (latest ${data.latest.length})` : ""}</summary>
               <div className="ops-table-wrap" style={{ marginTop: 12 }}>
                 <table className="ops-table ops-table--cards">
-                  <thead><tr><th>Name</th><th>Team</th><th>Code</th><th>Downloaded</th>{isAdmin && <th>Actions</th>}</tr></thead>
+                  <thead><tr><th>Name</th><th>Team</th><th>Rating</th><th>Liked</th><th>To improve</th><th>Downloaded</th>{isAdmin && <th>Actions</th>}</tr></thead>
                   <tbody>
                     {data.latest.map((r) => (
                       <tr key={r.id}>
-                        <td data-label="Name"><b>{r.name}</b></td>
+                        <td data-label="Name"><b>{r.name}</b><div className="ops-small ops-mono">{r.code}</div></td>
                         <td data-label="Team">{r.team_name}</td>
-                        <td data-label="Code" className="ops-mono ops-small">{r.code}</td>
+                        <td data-label="Rating" aria-label={r.rating ? `${r.rating} out of 5` : "No rating"}>{r.rating ? "★".repeat(r.rating) + "☆".repeat(5 - r.rating) : "—"}</td>
+                        <td data-label="Liked">{r.liked || "—"}</td>
+                        <td data-label="To improve">{r.improve || "—"}</td>
                         <td data-label="Downloaded" className="ops-small">{formatDate(r.downloaded_at)}</td>
                         {isAdmin && <td data-label="Actions"><button className="ops-btn ops-btn--sm ops-btn--danger" onClick={() => remove(r)}>Remove</button></td>}
                       </tr>

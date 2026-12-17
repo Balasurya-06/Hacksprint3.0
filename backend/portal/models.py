@@ -294,6 +294,10 @@ class FirstRoundCertificate(models.Model):
     team_name = models.CharField(max_length=80)
     person_key = models.CharField(max_length=170, unique=True)  # same name + team → same certificate, counted once
     code = models.CharField(max_length=20, unique=True, default=new_first_round_code)
+    # Feedback sent with the form. Empty for certificates made before it was asked for.
+    rating = models.PositiveSmallIntegerField(null=True, blank=True)
+    liked = models.TextField(max_length=600, blank=True, default="", db_default="")
+    improve = models.TextField(max_length=600, blank=True, default="", db_default="")
     downloaded_at = models.DateTimeField(null=True, blank=True)  # first download
     created_at = models.DateTimeField(auto_now_add=True)
 

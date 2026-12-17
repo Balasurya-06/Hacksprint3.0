@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
 import type { CertificateData } from "@/lib/certificate";
 import CertificateView from "./CertificateView";
+import StarRating from "./StarRating";
 
 type After = { open: boolean; checked_in: boolean; feedback: { rating: number; liked: string; improve: string } | null };
 
@@ -52,16 +53,7 @@ function FeedbackForm({ onSent }: { onSent: (a: After) => void }) {
         <h2 className="ops-h2">How was HackSprint 3.0?</h2>
         <p className="ops-small">It takes a minute. Your certificate unlocks right after.</p>
       </div>
-      <fieldset className="ops-stars">
-        <legend>Your rating</legend>
-        {[1, 2, 3, 4, 5].map((n) => (
-          <label key={n} className={n <= rating ? "is-on" : ""}>
-            <input type="radio" name="rating" value={n} checked={rating === n} onChange={() => setRating(n)} />
-            <span aria-hidden="true">★</span>
-            <span className="sr-only">{n} out of 5</span>
-          </label>
-        ))}
-      </fieldset>
+      <StarRating value={rating} onChange={setRating} />
       <label className="ops-field">
         <span>What did you like most? (optional)</span>
         <textarea className="ops-textarea" maxLength={600} value={liked} onChange={(e) => setLiked(e.target.value)} />
