@@ -4,20 +4,22 @@ import { SPONSORS, TIER_LABEL, logoBox, type Sponsor, type Tier } from "@/lib/sp
 import "../sponsors.css";
 
 /* ── Sponsor wall ──
-   A bento grid of light "paper" tiles, sized by tier: the organizer gets a
-   tall red feature tile, then Diamond and Platinum, then Gold and
-   Co-sponsors, and the last slot invites new partners. Logos keep their
+   A grid of light "paper" tiles: the organizer gets a black feature tile,
+   and Organizer, Diamond, Platinum and Gold share one tile and logo size,
+   then the smaller partner tiles, and the last slot invites new partners. Logos keep their
    brand colours; corners are chamfered like the entry pass. */
 
 const SPONSOR_DECK = "/pdf/HS3_SPONSORSHIP_PROPOSAL_FINAL%20(1).pdf";
 
-/* Visual area per tier (px²) and caps, so the hierarchy reads at a glance. */
+/* Visual area per tier (px²) and caps; the top four tiers are equal. */
 const SIZE: Record<Tier, { area: number; maxH: number; maxW: number }> = {
-  organizer: { area: 30000, maxH: 170, maxW: 260 },
-  diamond: { area: 26000, maxH: 96, maxW: 340 },
-  platinum: { area: 17000, maxH: 84, maxW: 260 },
-  gold: { area: 8200, maxH: 60, maxW: 210 },
+  organizer: { area: 12000, maxH: 90, maxW: 240 },
+  diamond: { area: 12000, maxH: 90, maxW: 240 },
+  platinum: { area: 12000, maxH: 90, maxW: 240 },
+  gold: { area: 12000, maxH: 90, maxW: 240 },
   co: { area: 6000, maxH: 50, maxW: 210 },
+  tech: { area: 6000, maxH: 50, maxW: 210 },
+  community: { area: 6000, maxH: 50, maxW: 210 },
 };
 
 function Logo({ s, onDark = false }: { s: Sponsor; onDark?: boolean }) {
