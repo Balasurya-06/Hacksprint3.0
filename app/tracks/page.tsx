@@ -2,6 +2,18 @@
    Example areas build on the HackSprint 2.0 track descriptions.
    Layout: interlocking "step" infographic — number tile + icon tile + body card. */
 
+import Image from "next/image";
+
+const CYBERWAVE_FORM_URL =
+  "https://docs.google.com/forms/d/e/1FAIpQLSctviMuAFhDWPKkE-IX8jEGwy1kpuaETUQE56SWF6hfNmEoWA/viewform";
+
+const cyberwaveRubric = [
+  { label: "Use of Cyberwave", pct: 25 },
+  { label: "Working demo", pct: 25 },
+  { label: "Idea and impact", pct: 25 },
+  { label: "Clarity of the demo", pct: 25 },
+];
+
 /* Line icons adapted from the Lucide icon set (ISC licence). */
 const icons: Record<string, React.ReactNode> = {
   agro: (
@@ -90,6 +102,77 @@ export default function TracksPage() {
             );
           })}
         </ol>
+
+        <section className="cw-track hs-reveal" id="cyberwave" aria-labelledby="cw-title">
+          <div className="cw-head">
+            <p className="cw-tag">Special Track</p>
+            <Image src="/Sponsor/cyberwave.png" alt="Cyberwave" width={1872} height={511} className="cw-logo" />
+            <h3 id="cw-title" className="cw-title">
+              Physical AI Track <span>by Cyberwave</span>
+            </h3>
+            <p className="cw-lead">
+              Build the best Physical AI project using Cyberwave: software that <b>senses</b>, <b>decides</b> and{" "}
+              <b>acts</b> on a robot. Simulation is fine, and a real robot is a bonus. The browser playground is a free
+              simulation, so no hardware is needed and every team can take part with just a laptop.
+            </p>
+          </div>
+
+          <div className="cw-prizes">
+            <div className="cw-prize cw-prize--win">
+              <span className="cw-prize-k">Track Winner</span>
+              <b>100 Credits</b>
+              <span className="cw-prize-v">Worth €100, added to the winning team&apos;s Cyberwave account</span>
+            </div>
+            <div className="cw-prize">
+              <span className="cw-prize-k">Every Eligible Participant</span>
+              <b>20 Credits + Swag</b>
+              <span className="cw-prize-v">€20 of starter credits plus Cyberwave swag</span>
+            </div>
+          </div>
+          <p className="cw-note">
+            1 credit = €1 of Cyberwave platform usage: cloud simulation, model training and inference, AI models, storage
+            and workflows.
+          </p>
+
+          <div className="cw-grid">
+            <div className="cw-card">
+              <h4>Who is eligible</h4>
+              <ul>
+                <li>Your team is registered for HackSprint 3.0</li>
+                <li>Every team member has created a free Cyberwave account</li>
+                <li>Your team submits a complete project to the Cyberwave track</li>
+              </ul>
+            </div>
+            <div className="cw-card">
+              <h4>What to submit</h4>
+              <ul>
+                <li>Project name</li>
+                <li>Demo</li>
+                <li>Repository link</li>
+                <li>Three lines on how your team used Cyberwave</li>
+              </ul>
+            </div>
+            <div className="cw-card">
+              <h4>Judging rubric</h4>
+              <ul className="cw-rubric">
+                {cyberwaveRubric.map((r) => (
+                  <li key={r.label}>
+                    <span>{r.label}</span>
+                    <b>{r.pct}%</b>
+                  </li>
+                ))}
+              </ul>
+              <p className="cw-small">Judged by the Cyberwave team.</p>
+            </div>
+          </div>
+
+          <div className="cw-cta">
+            <a href={CYBERWAVE_FORM_URL} target="_blank" rel="noopener noreferrer" className="hs-btn hs-btn--primary hs-btn--lg">
+              Submit to the Cyberwave Track
+            </a>
+            <p className="cw-small">Submit your project name, demo, repository and Cyberwave summary through the form.</p>
+          </div>
+        </section>
       </div>
     </div>
   );
