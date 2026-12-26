@@ -8,7 +8,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .mailer import queue_mail, queue_many
-from .models import CollegeReceipt, EntryPass, Member, OutboxEmail, PaymentSubmission, SiteConfig, Team, new_pass_code
+from .models import CollegeReceipt, EntryPass, Member, MemberChange, OutboxEmail, PaymentSubmission, SiteConfig, Team, new_pass_code
 from .security import ApiError
 
 # ── Serialisers ────────────────────────────────────────────────────────
@@ -386,7 +386,23 @@ def send_invites(members) -> int:
     return len(emails)
 
 
-# ── Member details ─────────────────────────────────────────────────────
+def welcome_member(m: Member, added_by: str) -> None:
+    """For someone the team lead added, or who took over a seat: how to log in and pay."""
+    queue_mail(
+        m.email,
+        f"You're in team {m.team.name} for HackSprint 3.0: set up your login",
+        f"Hi {m.name},\n\n{added_by} added you to team {m.team.name} ({m.team.code}) for the HackSprint 3.0 final round.\n\n"
+        f"{_login_steps(m)}"
+        "3. Pay your own entry fee from the payment page there and submit your payment ID. Your entry pass unlocks after we verify it.\n\n"
+        "Don't know this team? Ignore this email, or reply to tell us.\n\n— Team HackSprint 3.0",
+    )
+    Member.objects.filter(pk=m.pk).update(invited_at=timezone.now())
+
+
+# ── Member changes (a lead asks, an admin decides) ─────────────────────
+MEMBER_FIELDS = ("name", "email", "phone", "college")
+
+
 def apply_member_edit(m: Member, fields: dict) -> bool:
     """Change a member's details. Call with the row locked. → True when the email changed.
     A new email means a new person may have this seat: they verify it and choose a password themselves, and nothing
@@ -411,3 +427,104 @@ def apply_member_edit(m: Member, fields: dict) -> bool:
     except IntegrityError:
         raise ApiError("That email is already registered to another participant.", 409)
     return new_email
+
+
+def check_removable(m: Member) -> None:
+    if m.is_leader:
+        raise ApiError("The team lead can't be removed. The organisers must choose another lead first.", 409)
+    if m.submissions.exclude(status=PaymentSubmission.Status.REJECTED).exists():
+        raise ApiError(f"{m.name} has already submitted a payment, so they can't be removed. Contact the organisers.", 409)
+
+
+def change_dict(c: MemberChange) -> dict:
+    return {
+        "id": c.id,
+        "member_id": c.member_id,
+        "kind": c.kind,
+        "before": c.before,
+        "after": c.after,
+        "reason": c.reason,
+        "status": c.status,
+        "review_note": c.review_note,
+        "created_at": iso(c.created_at),
+        "reviewed_at": iso(c.reviewed_at),
+    }
+
+
+def request_change(lead: Member, member_id: int, kind: str, fields: dict, reason: str) -> MemberChange:
+    with transaction.atomic():
+        m = Member.objects.select_for_update().filter(pk=member_id, team_id=lead.team_id).first()
+        if m is None:
+            raise ApiError("Member not found in your team.", 404)
+        after = {}
+        if kind == MemberChange.Kind.REMOVE:
+            check_removable(m)
+        else:
+            after = {k: fields[k] for k in MEMBER_FIELDS if fields[k] != getattr(m, k)}
+            if not after:
+                raise ApiError("Nothing was changed.")
+            if "email" in after:
+                if m.is_leader:
+                    raise ApiError("The team lead's email can only be changed by the organisers.", 409)
+                if Member.objects.filter(email=after["email"]).exists():
+                    raise ApiError("That email is already registered to another participant.", 409)
+        before = {k: getattr(m, k) for k in MEMBER_FIELDS}
+        try:
+            with transaction.atomic():
+                change = MemberChange.objects.create(team_id=lead.team_id, member=m, kind=kind, before=before, after=after, reason=reason, requested_by=lead)
+        except IntegrityError:
+            raise ApiError(f"A change for {m.name} is already waiting for review. Cancel it first to ask for something else.", 409)
+        what = "remove" if kind == MemberChange.Kind.REMOVE else "edit"
+        for admin in settings.HS_ADMIN_EMAILS:
+            queue_mail(
+                admin,
+                f"Review needed: {lead.team.code} wants to {what} a member",
+                f"{lead.name}, lead of {lead.team.name} ({lead.team.code}), asked to {what} {m.name} ({m.email}).\n"
+                + "".join(f"  {k}: {before[k] or '-'} -> {v or '-'}\n" for k, v in after.items())
+                + f"Reason: {reason}\n\nNothing changes until you decide: {settings.SITE_URL}/admin → Member changes",
+            )
+    return change
+
+
+def review_change(change_id: int, approve: bool, staff_user, note: str) -> MemberChange:
+    with transaction.atomic():
+        c = MemberChange.objects.select_for_update().filter(pk=change_id).first()
+        if c is None:
+            raise ApiError("Request not found.", 404)
+        if c.status != MemberChange.Status.PENDING:
+            raise ApiError(f"This request is already {c.status}.", 409)
+        team, name = c.team, c.before.get("name", "the member")
+        removing = c.kind == MemberChange.Kind.REMOVE
+        if approve:
+            m = Member.objects.select_for_update().filter(pk=c.member_id, team_id=c.team_id).first()
+            if m is None:
+                raise ApiError("This member is no longer in the team. Reject the request to close it.", 409)
+            if removing:
+                check_removable(m)  # they may have paid, or become the lead, since the request
+                m.delete()
+                c.member = None
+                queue_mail(
+                    m.email,
+                    f"You were removed from team {team.name} (HackSprint 3.0)",
+                    f"Hi {m.name},\n\nYour team lead asked us to remove you from {team.name} ({team.code}), and the organisers approved it. "
+                    "Your portal login no longer works.\n\nThink this is a mistake? Reply to this email.\n\n— Team HackSprint 3.0",
+                )
+            else:
+                if m.is_leader and "email" in c.after:
+                    raise ApiError("This member is the team lead now. Change the lead's email under Teams & members.", 409)
+                if apply_member_edit(m, c.after):
+                    welcome_member(m, "Your team lead")
+        c.status = MemberChange.Status.APPROVED if approve else MemberChange.Status.REJECTED
+        c.reviewed_by, c.reviewed_at, c.review_note = staff_user, timezone.now(), note
+        c.save()
+        lead = team.members.filter(is_leader=True).first()
+        if lead:
+            what = f"remove {name}" if removing else f"edit {name}'s details"
+            queue_mail(
+                lead.email,
+                f"Your request to {what} was {c.status}",
+                f"Hi {lead.name},\n\nThe organisers {c.status} your request to {what} in {team.name} ({team.code}).\n"
+                + (f"Note: {note}\n" if note else "")
+                + f"\nSee your team: {settings.SITE_URL}/portal\n\n— Team HackSprint 3.0",
+            )
+    return c

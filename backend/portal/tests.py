@@ -42,7 +42,6 @@ class Base(TestCase):
         cfg = SiteConfig.load()
         cfg.payments_open = True
         cfg.results_published = True
-        cfg.team_edits_open = True  # organiser has allowed lead edits (off by default)
         cfg.save()
         self.team = Team.objects.create(code="HS3-T001", name="Viagra Coders")
         self.lead = Member.objects.create(team=self.team, name="Arun Kumar", email="arun@example.com", phone="9876543210", is_leader=True)
@@ -381,14 +380,6 @@ class StayPaymentTests(Base):
 
 
 class TeamEditTests(Base):
-    def test_lead_can_replace_member_and_old_session_ends(self):
-        bala = self.login_member("bala@example.com")
-        arun = self.login_member("arun@example.com")
-        r = self.post(arun, f"/api/me/team/members/{self.m2.id}", {"name": "Charan", "email": "charan@example.com", "phone": "9000000000"}, "patch")
-        self.assertEqual(r.status_code, 200, r.content)
-        self.assertEqual(bala.get("/api/me").status_code, 401)
-        self.login_member("charan@example.com")
-
     def test_non_lead_cannot_edit(self):
         bala = self.login_member("bala@example.com")
         r = self.post(bala, f"/api/me/team/members/{self.lead.id}", {"name": "X", "email": "x@example.com", "phone": "9000000000"}, "patch")
@@ -398,7 +389,7 @@ class TeamEditTests(Base):
         bala = self.login_member("bala@example.com")
         self.post(bala, "/api/me/payment", {**PAYER, "transaction_id": "pay_BALA12345678"})
         arun = self.login_member("arun@example.com")
-        self.assertEqual(self.post(arun, f"/api/me/team/members/{self.m2.id}", method="delete").status_code, 409)
+        self.assertEqual(self.post(arun, f"/api/me/team/members/{self.m2.id}", {"reason": "Can't come"}, method="delete").status_code, 409)
         for i in range(3):
             r = self.post(arun, "/api/me/team/members", {"name": f"New {i}", "email": f"n{i}@example.com", "phone": "9000000000"})
             self.assertEqual(r.status_code, 200, r.content)
@@ -409,7 +400,7 @@ class TeamEditTests(Base):
         other = Team.objects.create(code="HS3-T002", name="Other")
         x = Member.objects.create(team=other, name="Xavier", email="xavier@example.com", is_leader=True)
         arun = self.login_member("arun@example.com")
-        r = self.post(arun, f"/api/me/team/members/{x.id}", {"name": "Hacked", "email": "h@example.com", "phone": "9000000000"}, "patch")
+        r = self.post(arun, f"/api/me/team/members/{x.id}", {"name": "Hacked", "email": "h@example.com", "phone": "9000000000", "reason": "Because"}, "patch")
         self.assertEqual(r.status_code, 404)
 
 
@@ -544,7 +535,7 @@ class CoordinatorAndRulesTests(Base):
         self.team.save()
         self.assertEqual(arun.get("/api/me").status_code, 401)
 
-    def test_team_edits_off_by_default(self):
+    def test_admin_can_close_team_changes(self):
         cfg = SiteConfig.objects.get(pk=1)
         cfg.team_edits_open = False
         cfg.save()

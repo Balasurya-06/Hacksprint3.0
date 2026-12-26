@@ -1,15 +1,16 @@
-"""Personal logins, email codes and the mail queue."""
+"""Personal logins, email codes, team changes that need approval, and the mail queue."""
 
 import re
 import smtplib
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.test import override_settings
 from django.utils import timezone
 
 from . import mailer
-from .models import LoginCode, Member, OutboxEmail, Team
-from .tests import OWN_PASSWORD, PASSWORD, SECRET, Base
+from .models import EntryPass, LoginCode, Member, MemberChange, OutboxEmail, PaymentSubmission, Team
+from .tests import OWN_PASSWORD, PASSWORD, PAYER, SECRET, Base
 
 NEW_PASSWORD = "brand-new-secret-9"
 
@@ -148,6 +149,134 @@ class AccountTests(Base):
         self.assertIn("arun@example.com", body)
         self.assertNotIn(self.lead.password_hash, body)
         self.assertNotIn("password_hash", body)
+
+
+@override_settings(HS_ADMIN_EMAILS=["boss@example.com"])
+class TeamChangeTests(Base):
+    NEW = {"name": "Charan", "email": "charan@example.com", "phone": "9000000000", "reason": "Bala is ill"}
+
+    def setUp(self):
+        super().setUp()
+        self.arun = self.login_member("arun@example.com")
+        self.url = f"/api/me/team/members/{self.m2.id}"
+
+    def decide(self, action="approve", note="", client=None):
+        change = MemberChange.objects.first()
+        return self.post(client or self.login_staff(), f"/api/admin/changes/{change.id}/{action}", {"note": note})
+
+    def test_added_member_gets_their_own_login(self):
+        r = self.post(self.arun, "/api/me/team/members", {"name": "Charu", "email": "charu@example.com", "phone": "9000000000"})
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertFalse(next(m for m in r.json()["team"]["members"] if m["name"] == "Charu")["account_ready"])
+        welcome = self.sent()[0]
+        self.assertEqual(welcome.to, ["charu@example.com"])
+        self.assertNotIn(PASSWORD, welcome.body)
+        client = self.c()
+        self.post(client, "/api/auth/code", {"email": "charu@example.com"})
+        code = re.search(r"\b\d{6}\b", self.sent()[0].body).group()
+        self.post(client, "/api/auth/code/verify", {"email": "charu@example.com", "code": code})
+        self.post(client, "/api/auth/password", {"password": NEW_PASSWORD})
+        self.assertEqual(client.get("/api/me").json()["me"]["name"], "Charu")
+        # Their pass depends on their own payment, not on anyone else's.
+        self.assertEqual(client.get("/api/me/pass").status_code, 403)
+        self.post(client, "/api/me/payment", {**PAYER, "transaction_id": "pay_CHARU1234567"})
+        sub = PaymentSubmission.objects.get()
+        self.post(self.login_staff(), f"/api/admin/payments/{sub.id}/verify")
+        self.assertEqual(client.get("/api/me/pass").status_code, 200)
+        self.assertEqual(self.arun.get("/api/me/pass").status_code, 403)
+
+    def test_edit_waits_for_admin_then_hands_over_the_seat(self):
+        bala = self.login_member("bala@example.com")
+        Member.objects.filter(pk=self.m2.pk).update(medical_note="Asthma", payment_status="verified")
+        old_code = EntryPass.objects.create(member=self.m2).code
+        r = self.post(self.arun, self.url, self.NEW, "patch")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["team"]["changes"][0]["status"], "pending")
+        self.assertEqual(self.sent()[0].to, ["boss@example.com"])
+        self.assertEqual(bala.get("/api/me").json()["me"]["name"], "Bala")  # nothing changed yet
+        self.assertEqual(self.post(self.arun, self.url, self.NEW, "patch").status_code, 409)  # one at a time
+        self.assertEqual(self.decide().status_code, 200)
+        self.assertEqual(bala.get("/api/me").status_code, 401)
+        self.m2.refresh_from_db()
+        self.assertEqual((self.m2.email, self.m2.medical_note, self.m2.account_ready), ("charan@example.com", "", False))
+        self.assertNotEqual(EntryPass.objects.get().code, old_code)  # Bala's printed pass is dead
+        self.assertEqual({m.to[0] for m in self.sent()}, {"charan@example.com", "arun@example.com"})
+        self.assertEqual(self.decide().status_code, 409)  # already decided
+
+    def test_fixing_a_typo_keeps_the_login(self):
+        bala = self.login_member("bala@example.com")
+        self.post(self.arun, self.url, {"name": "Bala S", "email": "bala@example.com", "phone": "9876500000", "reason": "Typo"}, "patch")
+        self.assertEqual(MemberChange.objects.get().after, {"name": "Bala S"})
+        Member.objects.filter(pk=self.m2.pk).update(phone="9111111111")  # changed meanwhile: must survive
+        self.decide()
+        self.assertEqual(bala.get("/api/me").json()["me"]["name"], "Bala S")
+        self.assertEqual(Member.objects.get(pk=self.m2.pk).phone, "9111111111")
+
+    def test_reject_needs_a_reason_and_changes_nothing(self):
+        self.post(self.arun, self.url, self.NEW, "patch")
+        self.assertEqual(self.decide("reject").status_code, 400)
+        self.assertEqual(self.decide("explode").status_code, 404)
+        self.assertEqual(self.decide("reject", "Not allowed now").status_code, 200)
+        self.assertEqual(Member.objects.get(pk=self.m2.pk).name, "Bala")
+        self.assertIn("Not allowed now", self.sent()[-1].body)
+        self.assertEqual(self.arun.get("/api/me").json()["team"]["changes"][0]["review_note"], "Not allowed now")
+
+    def test_remove_waits_for_admin_and_history_survives(self):
+        self.assertEqual(self.post(self.arun, self.url, {}, "delete").status_code, 400)  # needs a reason
+        self.assertEqual(self.post(self.arun, self.url, {"reason": "Dropped out"}, "delete").status_code, 200)
+        self.assertTrue(Member.objects.filter(pk=self.m2.pk).exists())
+        self.assertEqual(self.decide().status_code, 200)
+        self.assertFalse(Member.objects.filter(pk=self.m2.pk).exists())
+        change = MemberChange.objects.get()
+        self.assertEqual((change.status, change.member, change.before["name"]), ("approved", None, "Bala"))
+        self.assertEqual({m.to[0] for m in self.sent()}, {"boss@example.com", "bala@example.com", "arun@example.com"})
+
+    def test_paying_before_the_review_blocks_removal(self):
+        self.post(self.arun, self.url, {"reason": "Dropped out"}, "delete")
+        self.post(self.login_member("bala@example.com"), "/api/me/payment", {**PAYER, "transaction_id": "pay_BALA12345678"})
+        self.assertEqual(self.decide().status_code, 409)
+        self.assertEqual(MemberChange.objects.get().status, "pending")
+        self.assertEqual(self.decide("reject", "Already paid").status_code, 200)
+
+    def test_email_taken_before_the_review(self):
+        self.post(self.arun, self.url, self.NEW, "patch")
+        Member.objects.create(team=self.team, name="Other", email="charan@example.com")
+        self.assertEqual(self.decide().status_code, 409)
+        self.assertEqual(Member.objects.get(pk=self.m2.pk).name, "Bala")
+
+    def test_only_admins_review_and_only_leads_ask(self):
+        self.post(self.arun, self.url, self.NEW, "patch")
+        gate = self.login_staff("gate1", "another-long-password-123")
+        self.assertEqual(self.decide(client=gate).status_code, 403)
+        self.assertEqual(self.decide(client=self.arun).status_code, 401)
+        self.assertEqual(gate.get("/api/admin/changes").status_code, 403)
+        self.assertEqual(self.login_staff().get("/api/admin/changes").json()["changes"][0]["team"]["code"], "HS3-T001")
+        bala = self.login_member("bala@example.com")
+        self.assertEqual(self.post(bala, self.url, self.NEW, "patch").status_code, 403)
+        self.assertEqual(bala.get("/api/me").json()["team"]["changes"], [])
+        change = MemberChange.objects.get()
+        self.assertEqual(self.post(bala, f"/api/me/team/changes/{change.id}", {}, "delete").status_code, 403)
+        self.assertEqual(self.post(self.arun, f"/api/me/team/changes/{change.id}", {}, "delete").status_code, 200)
+        self.assertEqual(self.decide().status_code, 409)
+
+    def test_impossible_requests(self):
+        me = f"/api/me/team/members/{self.lead.id}"
+        same = {"name": "Bala", "email": "bala@example.com", "phone": "9876500000", "reason": "Nothing"}
+        self.assertEqual(self.post(self.arun, self.url, same, "patch").status_code, 400)
+        self.assertEqual(self.post(self.arun, self.url, {**same, "email": "arun@example.com"}, "patch").status_code, 409)
+        self.assertEqual(self.post(self.arun, me, self.NEW, "patch").status_code, 409)  # lead's own email
+        self.assertEqual(self.post(self.arun, me, {"reason": "Leaving"}, "delete").status_code, 409)
+        self.assertEqual(MemberChange.objects.count(), 0)
+
+    def test_admin_removing_the_member_closes_the_request(self):
+        self.post(self.arun, self.url, self.NEW, "patch")
+        self.assertEqual(self.login_staff().delete(f"/api/admin/members/{self.m2.id}").status_code, 200)
+        self.assertEqual(MemberChange.objects.get().status, "cancelled")
+
+    def test_checked_in_member_cannot_be_swapped(self):
+        EntryPass.objects.create(member=self.m2, checked_in_at=timezone.now())
+        self.post(self.arun, self.url, self.NEW, "patch")
+        self.assertEqual(self.decide().status_code, 409)
 
 
 class FakeRedis:

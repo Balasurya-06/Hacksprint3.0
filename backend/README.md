@@ -31,6 +31,12 @@ adds them, even before the results are published. Waitlist teams can't log in un
 their other devices. Nobody reaches the dashboard without both. The old shared password (`PARTICIPANT_COMMON_PASSWORD`,
 now optional) only starts this same setup, for people who got it in an earlier invitation.
 
+**Team changes:** the lead adds members directly (up to 5), and the new member gets an email to set up their login.
+Editing or removing a member only files a request, which an **admin** approves or rejects under **Member changes**.
+Someone who submitted a payment can't be removed. If an approved edit changes the email, the seat belongs to the new
+person: they must verify and choose a password, the old medical note is erased and the old entry pass stops working.
+**Settings → Allow team leads to change their team** closes all of this; so does the payment deadline.
+
 **Entry passes are personal:** each member pays and gets their own pass once their own payment is verified. Teammates
 who haven't paid don't hold it up.
 

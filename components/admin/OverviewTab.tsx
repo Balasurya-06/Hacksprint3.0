@@ -9,6 +9,7 @@ import { Notice, type Can } from "./shared";
 type Stats = {
   teams: { shortlisted: number; waitlist: number; withdrawn: number; fully_paid: number };
   members: { total: number; unpaid: number; pending: number; verified: number; rejected: number; invited: number; logged_in: number; account_ready: number };
+  changes_waiting: number;
   collected_inr: number;
   expected_inr: number;
   receipts: number;
@@ -55,6 +56,12 @@ export default function OverviewTab({ go, can }: { go: (tab: string) => void; ca
       {msg && <Notice kind="ok" onClose={() => setMsg("")}>{msg}</Notice>}
       {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
 
+      {can(null) && s.changes_waiting > 0 && (
+        <Notice kind="warn">
+          {s.changes_waiting} member change(s) from team leads are waiting for your review.{" "}
+          <button className="ops-link" onClick={() => go("changes")}>Review them</button>
+        </Notice>
+      )}
       {can(null) && <ResultsCard onTeamsAdded={load} />}
 
       <div className="ops-grid ops-grid--stats" style={{ marginBottom: 18 }}>

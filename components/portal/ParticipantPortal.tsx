@@ -10,6 +10,8 @@ import { OFFICIAL_CONTACTS, showPhone, whatsappLink } from "@/lib/contacts";
 import dynamic from "next/dynamic";
 import type { PassData } from "./EntryPass";
 import LoginCard from "./LoginCard";
+import Badge, { STATUS_LABEL, type PayStatus } from "./PayStatusBadge";
+import TeamPanel, { type MemberChange } from "./TeamPanel";
 import Icon, { Brand, MenuButton } from "@/components/ops/Icon";
 
 /* Downloaded only when opened, so the dashboard itself appears sooner. */
@@ -17,7 +19,6 @@ const loading = () => <div className="ops-spinner" aria-label="Loading" />;
 const EntryPass = dynamic(() => import("./EntryPass"), { loading });
 const AfterEventPanel = dynamic(() => import("./AfterEventPanel"), { loading });
 
-type PayStatus = "unpaid" | "pending" | "verified" | "rejected";
 /* The same fields as the college's Razorpay page. */
 type Payer = { payer_name: string; college: string; department: string; team_name: string; email: string; phone: string; phone2: string };
 type Submission = {
@@ -34,11 +35,12 @@ type Submission = {
   created_at: string;
   reviewed_at: string | null;
 };
-type MemberRow = {
+export type MemberRow = {
   id: number;
   name: string;
   is_leader: boolean;
   payment_status: PayStatus;
+  /* Hasn't paid, so the lead may ask to remove them. */
   can_be_changed: boolean;
   /* Verified their email and chose a password. */
   account_ready: boolean;
@@ -46,7 +48,7 @@ type MemberRow = {
   phone?: string;
   college?: string;
 };
-type Dashboard = {
+export type Dashboard = {
   me: MemberRow & {
     email: string;
     phone: string;
@@ -57,21 +59,10 @@ type Dashboard = {
     medical_note: string;
     medical_updated_at: string | null;
   };
-  team: { code: string; name: string; status: "shortlisted" | "waitlist" | "withdrawn"; track: string; size: number; max_size: number; paid: number; members: MemberRow[] };
+  team: { code: string; name: string; status: "shortlisted" | "waitlist" | "withdrawn"; track: string; size: number; max_size: number; paid: number; members: MemberRow[]; changes: MemberChange[] };
   config: { payments_open: boolean; team_edits_open: boolean; fee_inr: number; payment_deadline: string | null; deadline_passed: boolean; announcement: string };
   payment_url: string | null;
 };
-
-const STATUS_LABEL: Record<PayStatus, string> = {
-  unpaid: "Not paid",
-  pending: "Verifying",
-  verified: "Paid",
-  rejected: "Rejected",
-};
-
-function Badge({ status }: { status: PayStatus }) {
-  return <span className={`ops-badge ops-badge--${status}`}>{STATUS_LABEL[status]}</span>;
-}
 
 type TabId = "overview" | "payment" | "team" | "stay" | "checklist" | "medical" | "certificate" | "help";
 
@@ -297,7 +288,7 @@ function RuleNotice() {
     <div className="ops-alert ops-alert--rule" style={{ marginBottom: 18 }}>
       <Icon name="alert" />
       <span>
-        <b>Do not change your team members without the organisers&apos; permission.</b> The team that was shortlisted is the team that competes. If someone can&apos;t attend, call or email the organisers <i>before</i> making any change.
+        <b>The organisers review every change to a team.</b> The team that was shortlisted is the team that competes. If someone can&apos;t attend, your team lead can ask for an edit or removal under My team. Nothing changes until it is approved.
       </span>
     </div>
   );
@@ -493,7 +484,7 @@ function HelpCard({ teamCode }: { teamCode: string }) {
           <li>
             <Icon name="users" />
             <span>
-              <b>A teammate can&apos;t come?</b> Contact us before changing anyone. Changes need the organisers&apos; permission.
+              <b>A teammate can&apos;t come?</b> Your team lead can ask for a change under My team. The organisers review it and email the answer.
             </span>
           </li>
         </ul>
@@ -796,150 +787,5 @@ function PassPanel() {
       </div>
       <EntryPass data={pass} />
     </>
-  );
-}
-
-/* ── Team panel (lead can edit unpaid members) ──────────────────────── */
-type EditTarget = { mode: "add" } | { mode: "edit"; member: MemberRow };
-
-function TeamPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboard) => void }) {
-  const { me, team, config } = dash;
-  const [edit, setEdit] = useState<EditTarget | null>(null);
-  const [error, setError] = useState("");
-  const canEdit = me.is_leader && config.team_edits_open && team.status !== "withdrawn";
-
-  const remove = async (m: MemberRow) => {
-    if (!window.confirm(`Remove ${m.name} from the team? They will no longer be able to log in.`)) return;
-    setError("");
-    try {
-      setDash(await api<Dashboard>(`me/team/members/${m.id}`, { method: "DELETE" }));
-    } catch (e) {
-      setError(errorText(e));
-    }
-  };
-
-  return (
-    <div className="ops-card">
-      <div className="ops-card-head">
-        <div>
-          <h2 className="ops-h2">Your team</h2>
-          <p className="ops-small">
-            {team.paid} of {team.size} members paid
-          </p>
-        </div>
-        {canEdit && team.size < team.max_size && (
-          <button className="ops-btn ops-btn--sm" onClick={() => setEdit({ mode: "add" })}>
-            + Add member
-          </button>
-        )}
-      </div>
-      <div className="ops-progress" style={{ marginBottom: 16 }}>
-        <i style={{ width: `${team.size ? (team.paid / team.size) * 100 : 0}%` }} />
-      </div>
-      <div className="ops-members">
-        {team.members.map((m) => (
-          <div key={m.id} className={`ops-member ${m.id === me.id ? "is-me" : ""}`}>
-            <div>
-              <div className="ops-member-name">
-                {m.name} {m.id === me.id && <span className="ops-small">(you)</span>}
-              </div>
-              {m.email && <div className="ops-small">{m.email}{m.phone ? ` · ${m.phone}` : ""}</div>}
-            </div>
-            <div className="ops-actions">
-              {m.is_leader && <span className="ops-badge ops-badge--lead">Lead</span>}
-              <Badge status={m.payment_status} />
-              {canEdit && m.can_be_changed && (
-                <>
-                  <button className="ops-btn ops-btn--sm" onClick={() => setEdit({ mode: "edit", member: m })}>
-                    Edit
-                  </button>
-                  {!m.is_leader && (
-                    <button className="ops-btn ops-btn--sm ops-btn--danger" onClick={() => remove(m)}>
-                      Remove
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-      {error && <div className="ops-alert ops-alert--error" style={{ marginTop: 12 }}>{error}</div>}
-      <p className="ops-small" style={{ marginTop: 14 }}>
-        {me.is_leader && config.team_edits_open
-          ? "The organisers have allowed changes: you can correct or replace members who haven't paid yet. Only do this with their permission. A replaced member's old login stops working."
-          : "Need to fix a name or replace a member? Contact the organisers first. Changes are made only with their permission."}
-      </p>
-      {edit && <MemberModal target={edit} isLeadSelf={edit.mode === "edit" && edit.member.id === me.id} onClose={() => setEdit(null)} onSaved={(d) => { setDash(d); setEdit(null); }} />}
-    </div>
-  );
-}
-
-function MemberModal({ target, isLeadSelf, onClose, onSaved }: { target: EditTarget; isLeadSelf: boolean; onClose: () => void; onSaved: (d: Dashboard) => void }) {
-  const initial = target.mode === "edit" ? target.member : null;
-  const [form, setForm] = useState({ name: initial?.name || "", email: initial?.email || "", phone: initial?.phone || "", college: initial?.college || "" });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const d =
-        target.mode === "add"
-          ? await api<Dashboard>("me/team/members", { body: form })
-          : await api<Dashboard>(`me/team/members/${target.member.id}`, { method: "PATCH", body: form });
-      onSaved(d);
-    } catch (err) {
-      setError(errorText(err));
-      setBusy(false);
-    }
-  };
-
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
-
-  return (
-    <div className="ops-modal" role="dialog" aria-modal="true" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="ops-modal-card ops-form" onSubmit={save}>
-        <h2 className="ops-h2">{target.mode === "add" ? "Add a member" : `Edit ${initial?.name}`}</h2>
-        {target.mode === "edit" && !isLeadSelf && (
-          <p className="ops-small">To replace this member with someone else, change the name, email and phone to the new person&apos;s details.</p>
-        )}
-        <label className="ops-field">
-          <span>Full name</span>
-          <input className="ops-input" required minLength={2} maxLength={80} value={form.name} onChange={set("name")} />
-        </label>
-        <label className="ops-field">
-          <span>Email (they log in with this)</span>
-          <input className="ops-input" type="email" required maxLength={254} value={form.email} onChange={set("email")} disabled={isLeadSelf} />
-        </label>
-        <div className="ops-row">
-          <label className="ops-field">
-            <span>Mobile</span>
-            <input className="ops-input" type="tel" inputMode="tel" required maxLength={15} value={form.phone} onChange={set("phone")} />
-          </label>
-          <label className="ops-field">
-            <span>College</span>
-            <input className="ops-input" maxLength={120} value={form.college} onChange={set("college")} />
-          </label>
-        </div>
-        {error && <div className="ops-alert ops-alert--error">{error}</div>}
-        <div className="ops-actions" style={{ justifyContent: "flex-end" }}>
-          <button type="button" className="ops-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="ops-btn ops-btn--primary" disabled={busy}>
-            {busy ? "Saving…" : "Save"}
-          </button>
-        </div>
-      </form>
-    </div>
   );
 }

@@ -18,7 +18,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 
 from . import mailer
-from .models import STAFF_PERMISSIONS, AuditLog, CollegeReceipt, EntryPass, Member, PaymentSubmission, SiteConfig, StaffProfile, Team
+from .models import STAFF_PERMISSIONS, AuditLog, CollegeReceipt, EntryPass, Member, MemberChange, PaymentSubmission, SiteConfig, StaffProfile, Team
 from .security import (
     ApiError,
     api_view,
@@ -39,6 +39,7 @@ from .security import (
 )
 from .services import (
     apply_member_edit,
+    change_dict,
     check_admin_password,
     clean_stay,
     config_public,
@@ -48,6 +49,7 @@ from .services import (
     receipt_match,
     reject_submission,
     reopen_submission,
+    review_change,
     send_invites,
     submission_dict,
     verify_submission,
@@ -199,6 +201,7 @@ def stats(request):
             },
             "collected_inr": verified * cfg.fee_inr,  # entry fees only, to compare with expected_inr
             "expected_inr": active.count() * cfg.fee_inr,
+            "changes_waiting": MemberChange.objects.filter(status=MemberChange.Status.PENDING).count(),
             "receipts": CollegeReceipt.objects.count(),
             "checked_in": EntryPass.objects.filter(checked_in_at__isnull=False).count(),
             "passes": EntryPass.objects.count(),
@@ -366,6 +369,9 @@ def member_detail(request, member_id: int):
             if m.is_leader and m.team.members.count() > 1:
                 raise ApiError("Make someone else the team lead before removing this member.", 409)
             email = m.email
+            m.changes.filter(status=MemberChange.Status.PENDING).update(
+                status=MemberChange.Status.CANCELLED, reviewed_at=timezone.now(), review_note="Removed by the organisers"
+            )
             m.delete()
             audit(request, "member_deleted", email)
             return JsonResponse({"team": _team_dict(_team_by_id(team_id))})
@@ -541,6 +547,41 @@ def mail_status(request):
     if request.method == "POST":
         audit(request, "failed_emails_retried", "", emails=mailer.retry_failed())
     return JsonResponse(mailer.summary())
+
+
+# ── Member changes asked for by team leads (admins only) ───────────────
+@api_view(["GET"])
+@staff_required(None)
+def member_changes(request):
+    rows = MemberChange.objects.select_related("team", "member", "requested_by", "reviewed_by")
+    waiting = list(rows.filter(status=MemberChange.Status.PENDING).order_by("created_at"))
+    decided = list(rows.exclude(status=MemberChange.Status.PENDING).order_by("-reviewed_at")[:100])
+    return JsonResponse(
+        {
+            "changes": [
+                {
+                    **change_dict(c),
+                    "team": {"id": c.team.id, "code": c.team.code, "name": c.team.name},
+                    "payment_status": c.member.payment_status if c.member else None,
+                    "requested_by": c.requested_by.name if c.requested_by else None,
+                    "reviewed_by": c.reviewed_by.get_username() if c.reviewed_by else None,
+                }
+                for c in waiting + decided
+            ]
+        }
+    )
+
+
+@api_view(["POST"])
+@staff_required(None)
+def member_change_action(request, change_id: int, action: str):
+    if action not in ("approve", "reject"):
+        raise ApiError("Unknown action.", 404)
+    approve = action == "approve"
+    note = clean_text(read_json(request).get("note"), "Reason", max_len=300, min_len=0 if approve else 3, required=not approve)
+    c = review_change(change_id, approve, request.user, note)
+    audit(request, f"member_change_{c.status}", c.before.get("email", ""), team=c.team.code, kind=c.kind, before=c.before, after=c.after, note=note)
+    return JsonResponse({"ok": True, "status": c.status})
 
 
 # ── Payments queue ─────────────────────────────────────────────────────
