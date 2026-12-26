@@ -38,6 +38,7 @@ from .security import (
     staff_role,
 )
 from .services import (
+    apply_member_edit,
     check_admin_password,
     clean_stay,
     config_public,
@@ -194,6 +195,7 @@ def stats(request):
                 "rejected": by_status.get(Member.PayStatus.REJECTED, 0),
                 "invited": active.filter(invited_at__isnull=False).count(),
                 "logged_in": active.filter(last_login_at__isnull=False).count(),
+                "account_ready": active.filter(email_verified_at__isnull=False).exclude(password_hash="").count(),
             },
             "collected_inr": verified * cfg.fee_inr,  # entry fees only, to compare with expected_inr
             "expected_inr": active.count() * cfg.fee_inr,
@@ -221,6 +223,7 @@ def _team_dict(team: Team, show_medical: bool = False) -> dict:
                 "is_leader": m.is_leader,
                 "payment_status": m.payment_status,
                 "submission": submission_dict(latest),
+                "account_ready": m.account_ready,
                 "invited_at": iso(m.invited_at),
                 "last_login_at": iso(m.last_login_at),
                 "pass_code": pass_.code if pass_ else None,
@@ -369,19 +372,10 @@ def member_detail(request, member_id: int):
         data = read_json(request)
         fields = _member_input(data)
         before = {"name": m.name, "email": m.email, "phone": m.phone}
-        if fields["email"] != m.email:
-            m.session_version += 1
-            m.invited_at = None
-        for k, v in fields.items():
-            setattr(m, k, v)
         if data.get("make_leader") is True and not m.is_leader:
             Member.objects.filter(team_id=team_id, is_leader=True).update(is_leader=False)
             m.is_leader = True
-        try:
-            with transaction.atomic():
-                m.save()
-        except IntegrityError:
-            raise ApiError("That email is already registered to another participant.", 409)
+        apply_member_edit(m, fields)
     audit(request, "member_updated", m.email, before=before)
     return JsonResponse({"team": _team_dict(_team_by_id(team_id))})
 

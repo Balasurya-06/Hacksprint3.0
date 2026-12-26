@@ -1,6 +1,6 @@
 # HackSprint 3.0 — Final-round payments backend (Django)
 
-Participants log in with their registered email and a common password, pay ₹500 each on the college's
+Every participant has their own login (email verified with a code, plus a password they choose). They pay ₹500 each on the college's
 Razorpay/DigiCampus page, and submit their transaction ID. Organisers match each ID
 against the college's payment report and verify it. Only then is the member's
 personal QR entry pass unlocked, and it can be used only once at the gate.
@@ -20,13 +20,19 @@ that doesn't carry `PROXY_SHARED_SECRET`, so the backend can't be called around 
 |---|---|---|
 | `/#results` | Public | Countdown to the time the admin set, then every team's result appears at once |
 | `/results` | Public | Shortlisted teams + waitlist (names and codes only, no contact details) |
-| `/portal` | Participants | Email + common password login, official college payment link, submit payment ID + the same details as the college form + accommodation nights, status, team edits (lead), entry pass |
+| `/portal` | Participants | Personal login (emailed code once, then own password), official college payment link, submit payment ID + the same details as the college form + accommodation nights, status, team changes (lead), entry pass |
 | `/admin` | Admin / coordinators | Overview, payment verification, college payment list, teams, medical notes, gate check-in, coordinators, settings, activity log |
 
 **Who can log in to `/portal`:** any member of a team with status *shortlisted*, as soon as the admin
-adds them, even before the results are published. They use their registered email plus the one password
-set in `PARTICIPANT_COMMON_PASSWORD`; invitation emails include it. Waitlist teams can't log in until
-you move them to shortlisted.
+adds them, even before the results are published. Waitlist teams can't log in until you move them to shortlisted.
+
+**Participant logins** (`portal/accounts.py`): "First time here?" and "Forgot password?" both email a 6-digit code
+(10 minutes, 5 tries, one use). Typing it verifies the email; then the person chooses their own password, which logs out
+their other devices. Nobody reaches the dashboard without both. The old shared password (`PARTICIPANT_COMMON_PASSWORD`,
+now optional) only starts this same setup, for people who got it in an earlier invitation.
+
+**Entry passes are personal:** each member pays and gets their own pass once their own payment is verified. Teammates
+who haven't paid don't hold it up.
 
 **Admin login:** the addresses in `ADMIN_LOGIN_EMAILS` (comma-separated) log in at `/admin` with the shared admin password (`ADMIN_COMMON_PASSWORD`) and get full access. An admin account is created for each address on first login. Coordinators (created by an admin in the console) use a username and password.
 
@@ -56,7 +62,7 @@ PROXY_SHARED_SECRET=<same value as backend/.env>
 ```
 
 Then `npm run dev` and open http://localhost:3000/portal (log in as `arun@example.com`;
-the password is `hacksprint-dev` unless you set `PARTICIPANT_COMMON_PASSWORD`) and http://localhost:3000/admin.
+choose "First time here?"; the backend's terminal prints the code) and http://localhost:3000/admin.
 
 Tests: `.venv/Scripts/python manage.py test portal`
 
@@ -69,8 +75,7 @@ Tests: `.venv/Scripts/python manage.py test portal`
    - Start: `gunicorn config.wsgi --workers 3 --timeout 30 --bind 0.0.0.0:$PORT`
    - Set `DJANGO_ALLOWED_HOSTS` to include the hostname used by `BACKEND_URL` (for example, `api.hacksprint.tech`).
    - Environment: every production variable in `.env.example`. The server **refuses to
-     start** if the secret key, allowed hosts, database, proxy secret, participant password
-     (`PARTICIPANT_COMMON_PASSWORD`, 8+ characters), admin password (`ADMIN_COMMON_PASSWORD`, 12+) or email settings are missing.
+     start** if the secret key, allowed hosts, database, proxy secret, admin password (`ADMIN_COMMON_PASSWORD`, 12+) or email settings are missing.
 3. **Vercel** (the website), under Project → Settings → Environment Variables:
    - `BACKEND_URL=https://<your-backend-host>` (https!)
    - `PROXY_SHARED_SECRET=<exactly the same value as the backend>`
@@ -105,8 +110,8 @@ mail account's daily limit. Set 0 if your mail service has no such limit.
 Login codes, invitations and pass notices are emailed, so email must work. With Gmail SMTP, `DEFAULT_FROM_EMAIL`
 must use that same Gmail address; a `@hacksprint.tech` sender is blocked until the domain has SPF and DKIM. With a Gmail account, turn on
 2-step verification and create an **App Password** (never use the real password).
-**Gmail sends at most ~500 emails a day.** 80 teams ≈ 400 people × (invite + pass
-notice) is more than that. Either send invitations over two days, or use a
+**Gmail sends at most ~500 emails a day.** 80 teams ≈ 400 people × (invite + login code + pass
+notice) is far more than that, and nobody can log in for the first time without their code. Before inviting everyone, use a
 transactional email service with SMTP (Amazon SES, Brevo, Mailgun, Zoho ZeptoMail) via
 the same `EMAIL_*` variables.
 
@@ -125,7 +130,7 @@ the same `EMAIL_*` variables.
 
 ## Security summary
 
-- Participants: registered email + one common password, so anyone who knows the password and a participant's email can open that participant's portal (details, medical note, pass). Attempts are rate-limited per email and per IP. Changing the password does not end sessions that are already open (they last up to 3 days).
+- Participants: verified email + own password (hashed, 8+ characters, common ones refused). Codes are stored only as a hash. Logins, codes and tries are rate-limited per email and per IP, and answers don't reveal who is registered. A new password or email ends every open session.
 - Admins: registered admin email + one shared password. 6 failures lock that email on that network for 15 minutes. Changing the password does not end open sessions (up to 10 hours).
 - Organisers: Django password hashing, minimum 12-character passwords, 15-minute lockout after 6 failures, 10-hour sessions.
 - Session cookie is HttpOnly + Secure + SameSite. CSRF is checked on every change. HSTS, no-sniff and frame-deny headers are set, and `/api` answers are never cached.

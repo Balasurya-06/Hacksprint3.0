@@ -195,6 +195,8 @@ export default function TeamsTab({ can }: { can: Can }) {
                         <td data-label="Activity" className="ops-small">
                           Invited: {m.invited_at ? formatDate(m.invited_at) : "no"}
                           <br />
+                          Email verified: {m.account_ready ? "yes" : "no"}
+                          <br />
                           Login: {m.last_login_at ? formatDate(m.last_login_at) : "never"}
                         </td>
                         <td data-label="Actions">
@@ -406,7 +408,7 @@ function MemberModal({ team, member, onClose, onSaved }: { team: AdminTeam; memb
           <label className="ops-check"><input type="checkbox" checked={makeLeader} onChange={(e) => setMakeLeader(e.target.checked)} />Make this member the team lead</label>
         )}
         {member && member.payment_status !== "unpaid" && <div className="ops-alert ops-alert--warn">This member has already submitted a payment. Change details only to fix typos.</div>}
-        {member && form.email !== member.email && <div className="ops-alert ops-alert--warn">Changing the email logs out the current person. The new email is used to log in.</div>}
+        {member && form.email !== member.email && <div className="ops-alert ops-alert--warn">Changing the email hands this seat to the owner of the new address: the current person is logged out, their medical note is erased and any old entry pass stops working. Press Email afterwards to send the login steps.</div>}
         {error && <div className="ops-alert ops-alert--error">{error}</div>}
         <div className="ops-actions" style={{ justifyContent: "flex-end" }}>
           <button type="button" className="ops-btn" onClick={onClose}>Cancel</button>

@@ -1,14 +1,14 @@
-"""Participant endpoints: login (email + common password), dashboard, payment submission, team edits, entry pass."""
+"""Participant endpoints: login (email + own password), email codes, dashboard, payment submission, team changes, entry pass."""
 
 import hashlib
 from datetime import date
 
 from django.conf import settings
-from django.contrib.auth import logout as auth_logout
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.utils import timezone
 
+from .accounts import allow_setup, find_member, password_matches, read_password, send_code, set_password, start_session, use_code
 from .models import EntryPass, Member, SiteConfig, Team
 from .security import (
     ApiError,
@@ -20,13 +20,12 @@ from .security import (
     clean_text,
     clean_txn,
     client_ip,
-    current_member,
     enforce_limit,
     member_required,
     read_json,
 )
 from .services import (
-    check_participant_password,
+    apply_member_edit,
     clean_stay,
     config_public,
     latest_submission,
@@ -38,41 +37,81 @@ from .services import (
 # Nobody could pay on the college's page before this day. Keep in step with PAYMENTS_FROM in lib/fee.ts.
 PAYMENTS_FROM = date(2026, 12, 26)
 
-# One answer for every failure, so the form doesn't reveal who is registered or shortlisted.
-LOGIN_FAILED = "Wrong email or password. Use the email you registered with. Only members of shortlisted teams can log in."
-
-
-def _may_log_in(member: Member | None) -> bool:
-    """Any member of a shortlisted team, at any time: login doesn't wait for the results to be published."""
-    return bool(member and member.team.status == Team.Status.SHORTLISTED)
+# One answer for every failure, so the forms don't reveal who is registered or shortlisted.
+LOGIN_FAILED = (
+    "Wrong email or password. First time here, or forgot it? Use the link below to get a code by email. "
+    "Only members of shortlisted teams can log in."
+)
+CODE_FAILED = "That code is wrong or has expired. Check the latest email, or ask for a new code."
 
 
 def _key(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()[:24]
 
 
+def _limit_codes(request, email: str) -> None:
+    # A whole college can share one IP address, so that limit is loose; the one per email is tight.
+    enforce_limit(f"code-ip:{client_ip(request)}", 200, 3600)
+    enforce_limit(f"code-email:{_key(email)}", 8, 3600, "Too many codes requested for this email. Please try again in an hour.")
+
+
 @api_view(["POST"])
 def login(request):
     data = read_json(request)
     email = clean_email(data.get("email"))
-    password = clean_text(data.get("password"), "Password", max_len=128)
-    enforce_limit(f"member-login-ip:{client_ip(request)}", 30, 3600)
+    password = read_password(data)
+    enforce_limit(f"member-login-ip:{client_ip(request)}", 200, 3600)
     enforce_limit(f"member-login-email:{_key(email)}", 10, 3600)
-    member = Member.objects.select_related("team").filter(email=email).first()
-    if not check_participant_password(password) or not _may_log_in(member):
+    member = find_member(email)
+    if not password_matches(member, password):
         raise ApiError(LOGIN_FAILED, 400)
-    # Fresh session id on every login (stops session fixation); staff login on the same browser is dropped.
-    if request.user.is_authenticated:
-        auth_logout(request)
-    request.session.cycle_key()
-    request.session["member_id"] = member.id
-    request.session["member_ver"] = member.session_version
-    request.session.set_expiry(settings.HS_PARTICIPANT_SESSION_SECONDS)
-    member.last_login_at = timezone.now()
-    member.save(update_fields=["last_login_at"])
+    if not member.account_ready:  # the old shared password only starts the one-time setup
+        _limit_codes(request, email)
+        send_code(member)
+        return JsonResponse({"ok": True, "next": "code"})
+    start_session(request, member)
     request.member = member
     audit(request, "member_login", member.email)
-    return JsonResponse({"ok": True})
+    return JsonResponse({"ok": True, "next": "dashboard"})
+
+
+@api_view(["POST"])
+def request_code(request):
+    """First time or forgot password: email a code. The answer is the same whether or not the email is registered."""
+    email = clean_email(read_json(request).get("email"))
+    _limit_codes(request, email)
+    member = find_member(email)
+    if member:
+        send_code(member)
+    return JsonResponse({"ok": True, "next": "code"})
+
+
+@api_view(["POST"])
+def verify_code(request):
+    data = read_json(request)
+    email = clean_email(data.get("email"))
+    code = clean_text(data.get("code"), "Code", max_len=12).replace(" ", "")
+    enforce_limit(f"code-try-ip:{client_ip(request)}", 400, 3600)
+    enforce_limit(f"code-try-email:{_key(email)}", 30, 3600)
+    member = find_member(email)
+    if member is None or not use_code(email, code):
+        raise ApiError(CODE_FAILED, 400)
+    if member.email_verified_at is None:
+        member.email_verified_at = timezone.now()
+        member.save(update_fields=["email_verified_at"])
+    allow_setup(request, member)
+    request.member = member
+    audit(request, "member_email_verified", member.email)
+    return JsonResponse({"ok": True, "next": "password", "name": member.name})
+
+
+@api_view(["POST"])
+def choose_password(request):
+    member, was_reset = set_password(request, read_password(read_json(request)))
+    start_session(request, member)
+    request.member = member
+    audit(request, "member_password_reset" if was_reset else "member_password_set", member.email)
+    return JsonResponse({"ok": True, "next": "dashboard"})
 
 
 @api_view(["POST"])
@@ -213,16 +252,7 @@ def change_member(request, member_id: int):
         if target.is_leader and fields["email"] != target.email:
             raise ApiError("The team lead's email can only be changed by the organisers.", 409)
         before = {"name": target.name, "email": target.email, "phone": target.phone}
-        if fields["email"] != target.email:
-            target.session_version += 1  # a new person takes this seat → old logins end
-            target.invited_at = None
-        for k, v in fields.items():
-            setattr(target, k, v)
-        try:
-            with transaction.atomic():
-                target.save()
-        except IntegrityError:
-            raise ApiError("That email is already registered to another participant.", 409)
+        apply_member_edit(target, fields)
     audit(request, "lead_changed_member", target.email, team=lead.team.code, before=before)
     lead.refresh_from_db()
     return JsonResponse(_dashboard(lead))
@@ -260,6 +290,3 @@ def my_pass(request):
             "issued_at": pass_.issued_at.isoformat(),
         }
     )
-
-
-__all__ = ["login", "logout", "me", "submit_txn", "add_member", "change_member", "update_medical", "my_pass", "current_member"]

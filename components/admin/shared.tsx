@@ -29,6 +29,8 @@ export type AdminMember = {
   is_leader: boolean;
   payment_status: PayStatus;
   submission: Submission | null;
+  /* Verified their email and chose a password. */
+  account_ready: boolean;
   invited_at: string | null;
   last_login_at: string | null;
   pass_code: string | null;

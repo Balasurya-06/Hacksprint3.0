@@ -9,6 +9,7 @@ import StayPicker, { NO_CHOICE, stayBody, type StayChoice, type StayRoom } from 
 import { OFFICIAL_CONTACTS, showPhone, whatsappLink } from "@/lib/contacts";
 import dynamic from "next/dynamic";
 import type { PassData } from "./EntryPass";
+import LoginCard from "./LoginCard";
 import Icon, { Brand, MenuButton } from "@/components/ops/Icon";
 
 /* Downloaded only when opened, so the dashboard itself appears sooner. */
@@ -39,6 +40,8 @@ type MemberRow = {
   is_leader: boolean;
   payment_status: PayStatus;
   can_be_changed: boolean;
+  /* Verified their email and chose a password. */
+  account_ready: boolean;
   email?: string;
   phone?: string;
   college?: string;
@@ -262,59 +265,6 @@ function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDa
           {active.id === "help" && <HelpCard teamCode={team.code} />}
         </div>
       </div>
-    </div>
-  );
-}
-
-/* ── Login (registered email + common participant password) ─────────── */
-function LoginCard({ onLoggedIn, initialError }: { onLoggedIn: () => Promise<boolean>; initialError: string }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(initialError);
-
-  const login = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await api("auth/login", { body: { email, password } });
-      if (!(await onLoggedIn())) {
-        setError("We couldn't open your dashboard. Please try again.");
-        setBusy(false);
-      }
-    } catch (err) {
-      setError(errorText(err));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="ops-card ops-card--accent">
-      <p className="ops-eyebrow">Final round · Participant portal</p>
-      <h1 className="ops-h1" style={{ fontSize: "clamp(2rem, 6vw, 2.8rem)" }}>
-        Log in
-      </h1>
-      <form className="ops-form" onSubmit={login} style={{ marginTop: 14 }}>
-        <p className="ops-muted">
-          Only members of <b>shortlisted teams</b> can log in. Use the email address you registered with and the participant password shared by the organisers.
-        </p>
-        <label className="ops-field">
-          <span>Email address</span>
-          <input className="ops-input" type="email" inputMode="email" autoComplete="username" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
-        </label>
-        <label className="ops-field">
-          <span>Participant password</span>
-          <input className="ops-input" type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        {error && <div className="ops-alert ops-alert--error">{error}</div>}
-        <button className="ops-btn ops-btn--primary ops-btn--block" disabled={busy || !email || !password}>
-          {busy ? "Logging in…" : "Log in"}
-        </button>
-        <p className="ops-small">
-          Not sure if you made it? <Link className="ops-link" href="/#results">See the results</Link> on the home page.
-        </p>
-      </form>
     </div>
   );
 }

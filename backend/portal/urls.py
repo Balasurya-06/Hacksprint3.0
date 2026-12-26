@@ -14,6 +14,9 @@ urlpatterns = [
     path("internal/mail", c.mail_worker),
     # Participants
     path("auth/login", p.login),
+    path("auth/code", p.request_code),
+    path("auth/code/verify", p.verify_code),
+    path("auth/password", p.choose_password),
     path("auth/logout", p.logout),
     path("me", p.me),
     path("me/payment", p.submit_txn),

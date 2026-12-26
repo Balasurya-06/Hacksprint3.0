@@ -236,10 +236,9 @@ HS_DEFAULT_FEE_INR = env_int("HS_FEE_INR", 500)
 HS_MAX_TEAM_SIZE = 5
 HS_PARTICIPANT_SESSION_SECONDS = int(timedelta(days=3).total_seconds())
 HS_STAFF_SESSION_SECONDS = int(timedelta(hours=10).total_seconds())
-# One password shared by all participants; each logs in with their own registered email plus this.
+# The password older invitation emails gave everyone. It no longer opens the portal: it only starts the one-time setup
+# (emailed code, then their own password) for someone who hasn't done it. Optional; unset = "First time here?" only.
 HS_PARTICIPANT_PASSWORD = " ".join((env("PARTICIPANT_COMMON_PASSWORD", "hacksprint-dev" if DEBUG else "") or "").split())
-if not DEBUG and len(HS_PARTICIPANT_PASSWORD) < 8:
-    raise ImproperlyConfigured("PARTICIPANT_COMMON_PASSWORD (8+ characters) must be set in production.")
 # Admins log in with one of these addresses (comma-separated) plus the shared admin password. Each gets full access.
 HS_ADMIN_PASSWORD = (env("ADMIN_COMMON_PASSWORD", "hacksprint-admin-dev" if DEBUG else "") or "").strip()
 if not DEBUG and len(HS_ADMIN_PASSWORD) < 12:

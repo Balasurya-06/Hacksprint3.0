@@ -7,6 +7,7 @@ import re
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
 from django.core import mail
 from django.core.cache import cache
 from django.core.management import call_command
@@ -17,7 +18,8 @@ from django.utils import timezone
 from . import mailer
 from .models import CollegeReceipt, EntryPass, EventConfig, FirstRoundCertificate, Member, PaymentSubmission, SiteConfig, StaffProfile, StayRequest, Team
 
-PASSWORD = "common-test-pass"
+PASSWORD = "common-test-pass"  # the old one shared by everybody
+OWN_PASSWORD = "my-own-secret-7"
 ADMIN_PASSWORD = "Adm#in!te$t@4X"
 PAYER = {
     "payer_name": "Arun K",
@@ -56,9 +58,11 @@ class Base(TestCase):
         return getattr(client, method)(url, data=json.dumps(data or {}), content_type="application/json")
 
     def login_member(self, email):
+        """Log in as someone who already verified their email and chose a password."""
+        Member.objects.filter(email=email).update(password_hash=make_password(OWN_PASSWORD), email_verified_at=timezone.now())
         client = self.c()
-        r = self.post(client, "/api/auth/login", {"email": email, "password": PASSWORD})
-        self.assertEqual(r.status_code, 200, r.content)
+        r = self.post(client, "/api/auth/login", {"email": email, "password": OWN_PASSWORD})
+        self.assertEqual((r.status_code, r.json().get("next")), (200, "dashboard"), r.content)
         return client
 
     def sent(self):

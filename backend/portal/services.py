@@ -8,7 +8,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .mailer import queue_mail, queue_many
-from .models import CollegeReceipt, EntryPass, Member, OutboxEmail, PaymentSubmission, SiteConfig, Team
+from .models import CollegeReceipt, EntryPass, Member, OutboxEmail, PaymentSubmission, SiteConfig, Team, new_pass_code
 from .security import ApiError
 
 # ── Serialisers ────────────────────────────────────────────────────────
@@ -23,6 +23,7 @@ def member_public(m: Member, *, include_contact=True) -> dict:
         "is_leader": m.is_leader,
         "payment_status": m.payment_status,
         "can_be_changed": m.can_be_changed,
+        "account_ready": m.account_ready,
     }
     if include_contact:
         data.update({"email": m.email, "phone": m.phone, "college": m.college})
@@ -114,7 +115,7 @@ def results_payload(cfg: SiteConfig, *, preview: bool = False) -> dict:
     }
 
 
-# ── Login passwords (shared, set in the environment) ───────────────────
+# ── Shared passwords (set in the environment) ──────────────────────────
 def _same_password(given: str, expected: str) -> bool:
     return bool(expected) and hmac.compare_digest(given.encode(), expected.encode())
 
@@ -347,6 +348,14 @@ def receipt_match(sub: PaymentSubmission, receipt: CollegeReceipt | None) -> dic
 
 
 # ── Invitations ────────────────────────────────────────────────────────
+def _login_steps(m: Member) -> str:
+    return (
+        f"1. Go to {settings.SITE_URL}/portal and choose \"First time here?\"\n"
+        f"2. Enter this email address ({m.email}). We email you a 6-digit code: type it in and choose your own password.\n"
+        "   Next time, log in with this email and that password. Every member has their own login: don't share it.\n"
+    )
+
+
 def send_invites(members) -> int:
     """Queue the shortlist email for these members. → how many"""
     cfg = SiteConfig.load()
@@ -362,9 +371,7 @@ def send_invites(members) -> int:
             f"If you don't need it, pay only the entry fee.\n\n"
             f"The event runs from 8 AM on 5 February to 8 PM on 6 February. You must stay in the event hall for the whole "
             f"event: you can't go to the accommodation or leave the college during it.\n\n"
-            f"1. Go to {settings.SITE_URL}/portal\n"
-            f"2. Log in with this email address ({m.email}) and the participant password.\n"
-            f"   Password: {settings.HS_PARTICIPANT_PASSWORD}\n"
+            f"{_login_steps(m)}"
             f"3. Open the college's official Razorpay link from the payment page there, fill in your details and pay.\n"
             f"4. Come back and fill in the same details there with your payment ID, and choose your accommodation nights if you paid for any.\n"
             f"5. After we verify it with the college's payment records, your entry pass unlocks.\n\n"
@@ -377,3 +384,30 @@ def send_invites(members) -> int:
         Member.objects.filter(id__in=[m.id for m in members]).update(invited_at=timezone.now())
         queue_many(emails)
     return len(emails)
+
+
+# ── Member details ─────────────────────────────────────────────────────
+def apply_member_edit(m: Member, fields: dict) -> bool:
+    """Change a member's details. Call with the row locked. → True when the email changed.
+    A new email means a new person may have this seat: they verify it and choose a password themselves, and nothing
+    private or printed by the previous person keeps working."""
+    new_email = "email" in fields and fields["email"] != m.email
+    if new_email:
+        pass_ = EntryPass.objects.filter(member=m).first()
+        if pass_ and pass_.checked_in_at:
+            raise ApiError("This member has already checked in at the venue, so their email can't change.", 409)
+        if pass_:
+            pass_.code = new_pass_code()
+            pass_.save(update_fields=["code"])
+        m.session_version += 1
+        m.password_hash = ""
+        m.email_verified_at = m.invited_at = m.last_login_at = None
+        m.medical_note, m.medical_updated_at = "", None
+    for k, v in fields.items():
+        setattr(m, k, v)
+    try:
+        with transaction.atomic():
+            m.save()
+    except IntegrityError:
+        raise ApiError("That email is already registered to another participant.", 409)
+    return new_email

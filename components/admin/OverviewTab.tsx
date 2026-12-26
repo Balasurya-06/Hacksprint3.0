@@ -8,7 +8,7 @@ import { Notice, type Can } from "./shared";
 
 type Stats = {
   teams: { shortlisted: number; waitlist: number; withdrawn: number; fully_paid: number };
-  members: { total: number; unpaid: number; pending: number; verified: number; rejected: number; invited: number; logged_in: number };
+  members: { total: number; unpaid: number; pending: number; verified: number; rejected: number; invited: number; logged_in: number; account_ready: number };
   collected_inr: number;
   expected_inr: number;
   receipts: number;
@@ -77,6 +77,7 @@ export default function OverviewTab({ go, can }: { go: (tab: string) => void; ca
           <div className="ops-progress"><i style={{ width: `${pct}%` }} /></div>
           <dl className="ops-kv" style={{ marginTop: 16 }}>
             <dt>Invited</dt><dd>{s.members.invited} / {s.members.total}</dd>
+            <dt>Verified</dt><dd>{s.members.account_ready} / {s.members.total} verified their email and set a password</dd>
             <dt>Logged in</dt><dd>{s.members.logged_in} / {s.members.total}</dd>
             <dt>College list</dt><dd>{s.receipts} payments imported</dd>
             <dt>Passes</dt><dd>{s.passes} issued · {s.checked_in} checked in</dd>
