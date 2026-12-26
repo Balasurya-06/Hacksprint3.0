@@ -21,7 +21,7 @@ export interface Sponsor {
 }
 
 export const SPONSORS: Sponsor[] = [
-  { name: "Vygron", tier: "organizer", src: "/Sponsor/vygron.png", w: 664, h: 569, tint: "#0b0b0d" },
+  { name: "Vygron", tier: "organizer", src: "/Sponsor/vygron.png", w: 664, h: 569, tint: "#0b0b0d", url: "https://www.vygron.co.in/" },
   { name: "Cyberwave", tier: "diamond", src: "/Sponsor/cyberwave.png", w: 1872, h: 511, url: "https://cyberwave.com" },
   { name: "Vimani", tier: "platinum", src: "/Sponsor/vimani.png", w: 285, h: 83, multiply: true },
   { name: "Devfolio", tier: "gold", src: "/Sponsor/devfolio-logo.png", w: 308, h: 64, url: "https://devfolio.co" },
