@@ -401,6 +401,16 @@ class MailQueueTests(Base):
         self.due_again()
         self.assertEqual(len(self.sent()), 2)
 
+    def test_limit_messages_of_different_mail_services(self):
+        for text in ("550 5.4.5 Daily user sending limit exceeded", "You have reached your daily email limit", "Sending quota exceeded", "Not enough credits"):
+            self.assertTrue(mailer._is_quota(text), text)
+        for text in ("452 4.2.2 The recipient's mailbox is over quota", "552 Message size limit exceeded", "550 5.1.1 No such user"):
+            self.assertFalse(mailer._is_quota(text), text)
+
+    def test_replies_go_to_a_real_mailbox(self):
+        self.queue()
+        self.assertEqual(self.sent()[0].reply_to, ["hacksprint.official@gmail.com"])
+
     def test_invitations_leave_room_for_login_codes(self):
         with self.settings(HS_MAIL_BULK_STOP_AT=1):
             self.queue()
