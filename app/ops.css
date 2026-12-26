@@ -405,6 +405,11 @@ body:has(.ops-app) .site-main { min-height: 100vh; }
 .ops-fact.is-warn b { color: #ffd34d; }
 .ops-fact.is-bad b { color: #ff7a70; }
 
+/* Scan-to-pay code next to the payment link (participant). */
+.ops-payqr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; margin-top: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; }
+.ops-payqr-row > div { flex: 1 1 200px; }
+.ops-payqr { flex: none; display: block; width: 190px; height: 190px; border-radius: 10px; }
+
 /* One payment = one card (organiser). */
 .ops-pays { display: grid; gap: 14px; }
 .ops-pay { padding: 18px 20px; border: 1px solid var(--line-strong); border-radius: 16px; background: rgba(255, 255, 255, 0.03); }

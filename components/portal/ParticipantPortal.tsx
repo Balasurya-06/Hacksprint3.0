@@ -17,6 +17,7 @@ import Icon, { Brand, MenuButton } from "@/components/ops/Icon";
 /* Downloaded only when opened, so the dashboard itself appears sooner. */
 const loading = () => <div className="ops-spinner" aria-label="Loading" />;
 const EntryPass = dynamic(() => import("./EntryPass"), { loading });
+const PaymentQr = dynamic(() => import("./PaymentQr"), { loading });
 const AfterEventPanel = dynamic(() => import("./AfterEventPanel"), { loading });
 
 /* The same fields as the college's Razorpay page. */
@@ -716,6 +717,15 @@ function PaymentPanel({ dash, setDash, purpose, taken = [] }: { dash: Dashboard;
             <a className="ops-btn ops-btn--primary ops-btn--block" href={payment_url} target="_blank" rel="noopener noreferrer">
               Open the college payment page ↗
             </a>
+            <div className="ops-payqr-row">
+              <PaymentQr url={payment_url} />
+              <div>
+                <b>Or scan to pay on your phone</b>
+                <p className="ops-muted" style={{ margin: "4px 0 0" }}>
+                  Scan with your phone&apos;s camera or Google Lens. It opens the same college page, where you tick your items and pay.
+                </p>
+              </div>
+            </div>
             <p className="ops-muted" style={{ margin: "10px 0 0" }}>
               Pay for yourself only. Copy the <b>payment ID</b> from your receipt, then come back here. Official link: <span className="ops-mono" style={{ overflowWrap: "anywhere" }}>{payment_url}</span>
             </p>

@@ -23,7 +23,7 @@ class SiteConfig(models.Model):
     team_edits_open = models.BooleanField(default=True)
     checkin_open = models.BooleanField(default=False)
     fee_inr = models.PositiveIntegerField(default=500)
-    payment_link = models.URLField(max_length=500, default="https://rzp.io/rzp/XYRaPKRo")
+    payment_link = models.URLField(max_length=500, default="https://pages.razorpay.com/pl_U96w5dVK3ka0dF/view")
     # No longer used (participants fill in the college page themselves); kept so no data is dropped.
     prefill_name_param = models.CharField(max_length=40, blank=True, default="name")
     prefill_email_param = models.CharField(max_length=40, blank=True, default="email")

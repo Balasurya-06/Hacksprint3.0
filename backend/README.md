@@ -136,7 +136,7 @@ by email, share the `/portal` link on WhatsApp in batches of 20–30 teams a day
 ## Go-live checklist
 
 - [ ] Ask the college accounts office for a **daily payment report** (CSV/Excel) with payment ID, amount, status, email, phone, and the fee items chosen if possible.
-- [ ] Paste the college's Razorpay link in **Settings → Payment link** and open it once to check it. Participants see exactly this address as the only official link.
+- [ ] Paste the college's Razorpay link in **Settings → Payment link** and open it once to check it. Participants see exactly this address, and a QR code made from it, as the only official link.
 - [ ] **Teams & members → ⬇ Excel template**. Fill one row per team (Team Name, College, Track, Team Status, Lead Name/Email/Phone, Member 2–5 Name/Email/Phone), then **Import → Check file → Import**.
 - [ ] Set **payment deadline** and an announcement, switch on **Accept payments**, then **Overview → Publish results**.
 - [ ] Add coordinators (e.g. "Payment verifier" preset = payments + receipts) under **Coordinators**.
