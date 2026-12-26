@@ -20,7 +20,7 @@ that doesn't carry `PROXY_SHARED_SECRET`, so the backend can't be called around 
 |---|---|---|
 | `/#results` | Public | Countdown to the time the admin set, then every team's result appears at once |
 | `/results` | Public | Shortlisted teams + waitlist (names and codes only, no contact details) |
-| `/portal` | Participants | Email + common password login, official college payment link, submit payment ID + name + team, status, team edits (lead), entry pass |
+| `/portal` | Participants | Email + common password login, official college payment link, submit payment ID + the same details as the college form + accommodation nights, status, team edits (lead), entry pass |
 | `/admin` | Admin / coordinators | Overview, payment verification, college payment list, teams, medical notes, gate check-in, coordinators, settings, activity log |
 
 **Who can log in to `/portal`:** any member of a team with status *shortlisted*, as soon as the admin
@@ -109,7 +109,7 @@ the same `EMAIL_*` variables.
 - [ ] Add coordinators (e.g. "Payment verifier" preset = payments + receipts) under **Coordinators**.
 - [ ] Do one real ₹500 payment yourselves end to end before announcing.
 - [ ] **Overview → Email invitations**, then post the `/results` link on WhatsApp / Instagram / communities.
-- [ ] Every day: upload the college report → **Verify payments** → verify exact matches, reject what isn't there after 24 h. The expected amount follows what each person chose: ₹500 entry, ₹850 with one night, ₹1200 with both, or ₹350 / ₹700 for accommodation added later. **Accommodation** lists who paid for which night.
+- [ ] Every day: upload the college report → **Verify payments** → verify exact matches, reject what isn't there after 24 h. The expected amount follows what each person chose: ₹500 entry, ₹850 with one night, ₹1200 with both, or ₹350 / ₹700 for accommodation added later. If someone chose 2 nights but paid for 1, use **Verify, 4 Feb only** or **Verify, 6 Feb only**. **Accommodation** lists who paid for which night.
 - [ ] Event day: switch on **Open gate check-in**, volunteers log in on phones at `/admin` → Gate check-in (works on iPhone and Android).
 - [ ] Take a database backup (your Postgres provider's snapshot) every evening and before the event.
 

@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorText, formatDate } from "@/lib/api";
-import { stayNights } from "@/lib/stay";
+import { STAY_NIGHT_INR, stayNights } from "@/lib/stay";
 import { Modal, Notice, type Can, type PaymentRow } from "./shared";
 
 type Filter = "pending" | "verified" | "rejected" | "all";
@@ -25,6 +25,7 @@ function MatchCell({ row }: { row: PaymentRow }) {
     <div className="ops-match">
       <span className={m.exact ? "ok" : "warn"}>{m.exact ? "✓ Exact match" : "⚠ Found, check details"}</span>
       <span className={m.amount_ok ? "ok" : "bad"}>Amount: {m.amount ?? "?"} {m.amount_ok ? "" : `(expected ₹${row.amount_inr})`}</span>
+      {m.nights_paid != null && <span className="bad">Chose {row.stay_dates.length} night{row.stay_dates.length > 1 ? "s" : ""}, paid for {m.nights_paid || "none"}</span>}
       <span className={m.status_ok ? "ok" : "bad"}>Status: {m.status || "listed"}</span>
       <span className={m.email_match || m.phone_match ? "ok" : "warn"}>
         Payer: {m.payer_name || m.email || m.phone || "—"} {m.email_match ? "· email ✓" : ""} {m.phone_match ? "· phone ✓" : ""}
@@ -34,7 +35,7 @@ function MatchCell({ row }: { row: PaymentRow }) {
 }
 
 const searchText = (r: PaymentRow) =>
-  `${r.transaction_id} ${r.payer_note} ${r.member.name} ${r.member.email} ${r.member.phone} ${r.team.code} ${r.team.name}`.toLowerCase();
+  `${r.transaction_id} ${r.payer_note} ${Object.values(r.payer).join(" ")} ${r.member.name} ${r.member.email} ${r.member.phone} ${r.team.code} ${r.team.name}`.toLowerCase();
 
 export default function PaymentsTab({ can }: { can: Can }) {
   const [rows, setRows] = useState<PaymentRow[] | null>(null);
@@ -88,16 +89,17 @@ export default function PaymentsTab({ can }: { can: Can }) {
   }, [rows, q]);
   const verifiedTotal = verified.reduce((sum, r) => sum + r.amount_inr, 0);
 
-  const act = async (row: PaymentRow, action: "verify" | "reopen") => {
-    const question =
-      action === "verify"
+  const act = async (row: PaymentRow, action: "verify" | "reopen", onlyNights?: string[]) => {
+    const question = onlyNights
+      ? `Verify ${row.member.name}'s payment for ₹${row.amount_inr - STAY_NIGHT_INR * (row.stay_dates.length - onlyNights.length)}: ${[row.purpose === "entry" ? "entry" : "", onlyNights.length ? `night of ${stayNights(onlyNights)}` : "no accommodation"].filter(Boolean).join(", ")}?\n\nNot approved: night of ${stayNights(row.stay_dates.filter((d) => !onlyNights.includes(d)))}. They'll be emailed about this.`
+      : action === "verify"
         ? `Verify ${row.member.name}'s payment ${row.transaction_id}?\n${paidFor(row)}: ₹${row.amount_inr}${row.match.exact ? "" : "\n\n⚠ This ID is NOT an exact match with the college list. Only continue if you checked it yourself."}\n\n${row.purpose === "entry" ? "Their entry pass will be issued and emailed." : "They'll be emailed that their accommodation is confirmed."}`
         : `Undo the decision for ${row.transaction_id} and move it back to pending?${row.purpose === "entry" ? " An issued pass will be cancelled." : ""}`;
     if (!window.confirm(question)) return;
     setBusyId(row.id);
     setError("");
     try {
-      await api(`admin/payments/${row.id}/${action}`, { body: {} });
+      await api(`admin/payments/${row.id}/${action}`, { body: onlyNights ? { only_nights: onlyNights } : {} });
       setMsg(action === "verify" ? `Verified ${row.member.name} (${row.team.code}). ${row.purpose === "entry" ? "Pass issued." : "Accommodation confirmed."}` : `Moved ${row.transaction_id} back to pending.`);
       await load();
     } catch (e) {
@@ -183,6 +185,12 @@ export default function PaymentsTab({ can }: { can: Can }) {
                   <td data-label="Transaction ID">
                     <span className="ops-mono" style={{ userSelect: "all" }}>{r.transaction_id}</span>
                     <div className="ops-small"><b>₹{r.amount_inr}</b> · {paidFor(r)}</div>
+                    {r.payer.payer_name && (
+                      <details className="ops-small">
+                        <summary className="ops-link" style={{ cursor: "pointer" }}>Payer: {r.payer.payer_name}</summary>
+                        {[r.payer.college, r.payer.department, r.payer.team_name, r.payer.email, r.payer.phone, r.payer.phone2].filter(Boolean).map((v, i) => <div key={i}>{v}</div>)}
+                      </details>
+                    )}
                     {r.payer_note && <div className="ops-small">{r.payer_note}</div>}
                     {r.paid_on && <div className="ops-small">Paid on {formatDate(r.paid_on, false)}</div>}
                     {r.recorded_by_admin && <div className="ops-small">Recorded by organiser</div>}
@@ -198,9 +206,18 @@ export default function PaymentsTab({ can }: { can: Can }) {
                     <div className="ops-actions">
                       {r.status === "pending" ? (
                         <>
-                          <button className="ops-btn ops-btn--sm ops-btn--good" disabled={busyId === r.id} onClick={() => act(r, "verify")}>
-                            Verify
-                          </button>
+                          {r.match.nights_paid == null ? (
+                            <button className="ops-btn ops-btn--sm ops-btn--good" disabled={busyId === r.id} onClick={() => act(r, "verify")}>
+                              Verify
+                            </button>
+                          ) : (
+                            /* Paid for fewer nights than chosen: approve only what the money covers. */
+                            (r.match.nights_paid === 0 ? [[]] : r.stay_dates.map((d) => [d])).map((only) => (
+                              <button key={only.join()} className="ops-btn ops-btn--sm ops-btn--good" disabled={busyId === r.id} onClick={() => act(r, "verify", only)}>
+                                {only.length ? `Verify, ${stayNights(only)} only` : "Verify, no stay"}
+                              </button>
+                            ))
+                          )}
                           <button className="ops-btn ops-btn--sm ops-btn--danger" disabled={busyId === r.id} onClick={() => setRejecting(r)}>
                             Reject
                           </button>

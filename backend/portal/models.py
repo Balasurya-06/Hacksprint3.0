@@ -148,6 +148,8 @@ class PaymentSubmission(models.Model):
     stay_room = models.CharField(max_length=10, blank=True, default="", db_default="", choices=[("men", "Men's"), ("women", "Women's")])
     transaction_id = models.CharField(max_length=40, db_index=True)
     amount_inr = models.PositiveIntegerField()
+    # The same details they typed on the college's payment page, so the two lists can be compared.
+    payer_details = models.JSONField(null=True, blank=True)
     paid_on = models.DateField(null=True, blank=True)
     payer_note = models.CharField(max_length=300, blank=True, default="")
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
@@ -238,7 +240,8 @@ class EventConfig(models.Model):
 
 
 class StayRequest(models.Model):
-    """One accommodation request per team. Money is handled outside the site, by the official numbers."""
+    """The old one-per-team accommodation request. No longer used: nights are chosen with the payment
+    (PaymentSubmission.stay_dates). Kept so no data is dropped; earlier requests stay readable."""
 
     class Status(models.TextChoices):
         REQUESTED = "requested", "Requested"
@@ -352,7 +355,7 @@ STAFF_PERMISSIONS = {
     "emails": "Send emails to participants",
     "checkin": "Gate check-in (scan passes)",
     "medical": "See medical / special-needs notes",
-    "stay": "See & arrange accommodation requests",
+    "stay": "See who has paid for accommodation",
     "meals": "Scan passes at the food counter",
     "feedback": "See participant feedback",
     "export": "Download the participant CSV",

@@ -581,7 +581,10 @@ def payment_action(request, sub_id: int, action: str):
     data = read_json(request)
     if action == "verify":
         note = clean_text(data.get("note"), "Note", max_len=300, required=False)
-        sub = verify_submission(sub_id, request.user, note)
+        only = data.get("only_nights")
+        if only is not None and (not isinstance(only, list) or any(not isinstance(n, str) for n in only)):
+            raise ApiError("Choose which nights to approve.")
+        sub = verify_submission(sub_id, request.user, note, only)
     elif action == "reject":
         reason = clean_text(data.get("reason"), "Reason", max_len=300, min_len=3)
         sub = reject_submission(sub_id, request.user, reason)
@@ -590,7 +593,7 @@ def payment_action(request, sub_id: int, action: str):
         sub = reopen_submission(sub_id)
     else:
         raise ApiError("Unknown action.", 404)
-    audit(request, f"payment_{action}", sub.member.email, transaction_id=sub.transaction_id)
+    audit(request, f"payment_{action}", sub.member.email, transaction_id=sub.transaction_id, amount=sub.amount_inr, nights=sub.stay_dates)
     return JsonResponse({"ok": True, "status": sub.status})
 
 

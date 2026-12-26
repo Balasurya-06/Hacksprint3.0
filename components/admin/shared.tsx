@@ -51,6 +51,8 @@ export type Match = {
   receipt_id?: number;
   amount?: string | null;
   amount_ok?: boolean;
+  /* Set when they paid for fewer nights than they chose. */
+  nights_paid?: number | null;
   status?: string;
   status_ok?: boolean;
   payer_name?: string;
@@ -66,6 +68,7 @@ export type PaymentRow = Submission & {
   purpose: "entry" | "stay";
   stay_dates: string[];
   stay_room: string;
+  payer: Partial<Record<"payer_name" | "college" | "department" | "team_name" | "email" | "phone" | "phone2", string>>;
   member: { id: number; name: string; email: string; phone: string; is_leader: boolean };
   team: { id: number; code: string; name: string };
   payer_note: string;

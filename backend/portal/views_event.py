@@ -1,15 +1,13 @@
-"""Event features: accommodation requests, meal counter, feedback, certificates, backup and speed check."""
+"""Event features: accommodation list, meal counter, feedback, certificates, backup and speed check."""
 
 import os
 import time
-from datetime import datetime
 
 from django.core import serializers
 from django.db import IntegrityError, connection, transaction
 from django.db.models import Avg, Count
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
-from django.utils.dateparse import parse_datetime
 
 from .models import (
     AuditLog,
@@ -26,7 +24,7 @@ from .models import (
     StayRequest,
     Team,
 )
-from .security import ApiError, api_view, audit, clean_name, clean_phone, clean_text, client_ip, enforce_limit, member_required, read_json, staff_required
+from .security import ApiError, api_view, audit, clean_name, clean_text, client_ip, enforce_limit, member_required, read_json, staff_required
 from .services import STAY_AFTER, STAY_BEFORE, iso
 
 
@@ -48,22 +46,6 @@ def _stay_dates(s: StayRequest) -> list[str]:
     return [STAY_AFTER if timezone.localtime(s.arrive_at).date().isoformat() >= STAY_AFTER else STAY_BEFORE]
 
 
-def _clean_stay_dates(data: dict) -> dict:
-    dates = data.get("dates")
-    if not isinstance(dates, list) or not dates or any(d not in (STAY_BEFORE, STAY_AFTER) for d in dates):
-        raise ApiError("Choose the night of 4 February, 6 February, or both.")
-    if STAY_BEFORE not in dates:  # already on campus for the event, so there's no arrival time to ask for
-        return {"nights": 1, "arrive_at": timezone.make_aware(datetime(2027, 2, 6, 18, 0))}
-    arrive = parse_datetime(clean_text(data.get("arrive_at"), "Arrival time", max_len=40))
-    if arrive is None:
-        raise ApiError("Arrival time is not valid.")
-    if timezone.is_naive(arrive):
-        arrive = timezone.make_aware(arrive)
-    if not timezone.make_aware(datetime(2027, 2, 4)) <= arrive <= timezone.make_aware(datetime(2027, 2, 5, 9, 0)):
-        raise ApiError("For the night of 4 February, arrive between 4 February and 9 AM on 5 February.")
-    return {"nights": len(set(dates)), "arrive_at": arrive}
-
-
 def _stay_dict(s: StayRequest | None) -> dict | None:
     if s is None:
         return None
@@ -82,46 +64,6 @@ def _stay_dict(s: StayRequest | None) -> dict | None:
         "created_at": iso(s.created_at),
         "updated_at": iso(s.updated_at),
     }
-
-
-@api_view(["GET", "POST", "DELETE"])
-@member_required
-def my_stay(request):
-    """One request per team; any member can send, change or cancel it until the organisers have arranged it."""
-    member = request.member
-    if request.method == "GET":
-        return JsonResponse({"stay": _stay_dict(StayRequest.objects.select_related("requested_by").filter(team=member.team_id).first())})
-    enforce_limit(f"stay:{member.team_id}", 20, 3600)
-    fields = {}
-    if request.method == "POST":
-        data = read_json(request)
-        fields = {
-            **_clean_stay_dates(data),
-            "men": _int(data, "men", "Men", 0, 10),
-            "women": _int(data, "women", "Women", 0, 10),
-            "phone": clean_phone(data.get("phone"), "Phone", required=True),
-            "note": clean_text(data.get("note"), "Note", max_len=300, required=False),
-        }
-    with transaction.atomic():
-        team = Team.objects.select_for_update().get(pk=member.team_id)  # two teammates can't create two requests
-        if fields and not 1 <= fields["men"] + fields["women"] <= max(team.members.count(), 1):
-            raise ApiError("The number of people must be between 1 and your team size.")
-        stay = StayRequest.objects.filter(team=team).first()
-        if stay and stay.status in (StayRequest.Status.ARRANGED, StayRequest.Status.PAID):
-            raise ApiError("Your stay is already arranged. Call an official number to change it.", 409)
-        if request.method == "DELETE":
-            if stay:
-                stay.delete()
-                stay = None
-                audit(request, "stay_cancelled", team.code)
-        else:
-            stay = stay or StayRequest(team=team)
-            for k, v in fields.items():
-                setattr(stay, k, v)
-            stay.requested_by, stay.status, stay.reply = member, StayRequest.Status.REQUESTED, ""
-            stay.save()
-            audit(request, "stay_requested", team.code, men=stay.men, women=stay.women, nights=stay.nights)
-    return JsonResponse({"stay": _stay_dict(stay)})
 
 
 def _stay_admin(s: StayRequest) -> dict:
@@ -153,25 +95,6 @@ def stay_list(request):
         for c in claims
     ]
     return JsonResponse({"requests": [_stay_admin(s) for s in rows], "people": people})
-
-
-@api_view(["PATCH"])
-@staff_required("stay")
-def stay_detail(request, stay_id: int):
-    data = read_json(request)
-    with transaction.atomic():
-        stay = StayRequest.objects.select_for_update(of=("self",)).select_related("team", "requested_by").filter(pk=stay_id).first()
-        if stay is None:
-            raise ApiError("Request not found. The team may have cancelled it.", 404)
-        if "status" in data:
-            if data["status"] not in StayRequest.Status.values:
-                raise ApiError("Unknown status.")
-            stay.status = data["status"]
-        if "reply" in data:
-            stay.reply = clean_text(data.get("reply"), "Message", max_len=300, required=False)
-        stay.save()
-        audit(request, "stay_updated", stay.team.code, status=stay.status)
-    return JsonResponse({"request": _stay_admin(stay)})
 
 
 # Anyone checked in can have these any number of times, so scans are only checked, never counted.

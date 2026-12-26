@@ -131,12 +131,18 @@ def submit_txn(request):
             raise ApiError("Payment date is not valid.")
         if paid_on > timezone.localdate() or paid_on.year < 2026:
             raise ApiError("Payment date is not valid.")
-    # What they typed on the college page, so the organisers can find the payment in the college's list.
-    payer = clean_text(data.get("payer_name"), "Name", max_len=80, min_len=2)
-    team_name = clean_text(data.get("team_name"), "Team name", max_len=80, min_len=2)
-    note = f"Name: {payer} · Team: {team_name}"
+    # The same fields as the college page, so the organisers can find the payment in the college's list.
+    payer = {
+        "payer_name": clean_text(data.get("payer_name"), "Payer name", max_len=80, min_len=2),
+        "college": clean_text(data.get("college"), "College name", max_len=120, min_len=2),
+        "department": clean_text(data.get("department"), "Department", max_len=80, min_len=2),
+        "team_name": clean_text(data.get("team_name"), "Team name", max_len=80, min_len=2),
+        "email": clean_email(data.get("email")),
+        "phone": clean_phone(data.get("phone"), "Mobile phone", required=True),
+        "phone2": clean_phone(data.get("phone2"), "Mobile number 2"),
+    }
     nights, room = clean_stay(data)
-    sub = submit_payment(member, txn, paid_on, note, data.get("purpose") or "entry", nights, room)
+    sub = submit_payment(member, txn, paid_on, payer, data.get("purpose") or "entry", nights, room)
     audit(request, "payment_submitted", member.email, transaction_id=txn, submission=sub.id)
     member.refresh_from_db()
     return JsonResponse(_dashboard(member))

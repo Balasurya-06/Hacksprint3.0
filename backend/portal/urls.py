@@ -20,7 +20,6 @@ urlpatterns = [
     path("me/team/members", p.add_member),
     path("me/team/members/<int:member_id>", p.change_member),
     # Organisers
-    path("me/stay", e.my_stay),
     path("me/after", e.my_after),
     path("me/feedback", e.send_feedback),
     path("me/certificate", e.my_certificate),
@@ -54,7 +53,6 @@ urlpatterns = [
     path("admin/audit", a.audit_log),
     path("admin/medical", a.medical_notes),
     path("admin/stay", e.stay_list),
-    path("admin/stay/<int:stay_id>", e.stay_detail),
     path("admin/meals", e.meals),
     path("admin/meals/scan", e.meal_scan),
     path("admin/feedback", e.feedback_list),

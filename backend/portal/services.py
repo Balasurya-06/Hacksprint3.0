@@ -67,6 +67,7 @@ def submission_dict(s: PaymentSubmission | None) -> dict | None:
         "purpose": s.purpose,
         "stay_dates": s.nights,
         "stay_room": s.stay_room,
+        "payer": s.payer_details or {},
         "paid_on": s.paid_on.isoformat() if s.paid_on else None,
         "status": s.status,
         "reject_reason": s.reject_reason,
@@ -163,7 +164,7 @@ def create_claim(member: Member, txn: str, purpose: str, nights: list[str], room
     return sub
 
 
-def submit_payment(member: Member, txn: str, paid_on, note: str, purpose: str = "entry", nights=(), room: str = "") -> PaymentSubmission:
+def submit_payment(member: Member, txn: str, paid_on, payer: dict, purpose: str = "entry", nights=(), room: str = "") -> PaymentSubmission:
     cfg = SiteConfig.load()
     if member.team.status != Team.Status.SHORTLISTED:
         raise ApiError("Payments are open only for shortlisted teams.", 403)
@@ -172,19 +173,32 @@ def submit_payment(member: Member, txn: str, paid_on, note: str, purpose: str = 
     try:
         with transaction.atomic():
             locked = Member.objects.select_for_update().get(pk=member.pk)
-            sub = create_claim(locked, txn, purpose, list(nights), room, paid_on=paid_on, payer_note=note)
+            sub = create_claim(locked, txn, purpose, list(nights), room, paid_on=paid_on, payer_details=payer)
     except IntegrityError:
         raise ApiError("This transaction ID has already been submitted. Each member must pay separately with their own transaction.", 409)
     return sub
 
 
-def verify_submission(sub_id: int, staff_user, note: str = "") -> PaymentSubmission:
+def verify_submission(sub_id: int, staff_user, note: str = "", only_nights: list[str] | None = None) -> PaymentSubmission:
+    """`only_nights`: approve just these of the chosen nights, when someone paid for fewer than they chose."""
+    dropped = []
     with transaction.atomic():
         sub = PaymentSubmission.objects.select_for_update().select_related("member", "member__team").filter(pk=sub_id).first()
         if sub is None:
             raise ApiError("Payment not found.", 404)
         if sub.status != PaymentSubmission.Status.PENDING:
             raise ApiError(f"This payment is already {sub.status}.", 409)
+        if only_nights is not None:
+            if not set(only_nights) < set(sub.nights):
+                raise ApiError("Approve only some of the nights this person chose.")
+            if not only_nights and sub.purpose == PaymentSubmission.Purpose.STAY:
+                raise ApiError("Nothing left to approve. Reject this payment instead.")
+            dropped = [n for n in sub.nights if n not in only_nights]
+            sub.amount_inr -= STAY_NIGHT_INR * len(dropped)
+            sub.stay_dates = ",".join(n for n in sub.nights if n in only_nights)
+            if not only_nights:
+                sub.stay_room = ""
+            note = note or f"Not paid, so not approved: night of {nights_text(dropped)}"
         sub.status = PaymentSubmission.Status.VERIFIED
         sub.reviewed_by = staff_user
         sub.reviewed_at = timezone.now()
@@ -202,6 +216,11 @@ def verify_submission(sub_id: int, staff_user, note: str = "") -> PaymentSubmiss
         if sub.nights
         else ""
     )
+    if dropped:
+        stay += (
+            f"Your payment of Rs. {sub.amount_inr} doesn't cover every night you chose, so the night of {nights_text(dropped)} is "
+            "NOT approved. If you still need it, pay for it and submit that payment ID under Accommodation in the portal.\n\n"
+        )
     if sub.purpose == PaymentSubmission.Purpose.STAY:
         send_mail_safe(
             member.email,
@@ -286,13 +305,24 @@ def receipt_match(sub: PaymentSubmission, receipt: CollegeReceipt | None) -> dic
     if receipt is None:
         return {"found": False}
     amount_ok = receipt.amount_inr is None or receipt.amount_inr == sub.amount_inr
-    email_ok = bool(receipt.email) and receipt.email.strip().lower() == sub.member.email
-    phone_ok = bool(receipt.phone) and receipt.phone[-10:] == sub.member.phone[-10:] if sub.member.phone else False
+    # They may have typed another email or phone on the college page than the one they registered with.
+    payer = sub.payer_details or {}
+    email_ok = bool(receipt.email) and receipt.email.strip().lower() in (sub.member.email, payer.get("email"))
+    phones = {p[-10:] for p in (sub.member.phone, payer.get("phone"), payer.get("phone2")) if p}
+    phone_ok = bool(receipt.phone) and receipt.phone[-10:] in phones
+    # Paid for fewer nights than chosen? Then this is how many nights the money covers.
+    nights_paid = None
+    if not amount_ok and receipt.is_success:
+        extra = receipt.amount_inr - (sub.amount_inr - STAY_NIGHT_INR * len(sub.nights))
+        least = 0 if sub.purpose == PaymentSubmission.Purpose.ENTRY else STAY_NIGHT_INR
+        if extra >= least and extra % STAY_NIGHT_INR == 0 and extra // STAY_NIGHT_INR < len(sub.nights):
+            nights_paid = int(extra // STAY_NIGHT_INR)
     return {
         "found": True,
         "receipt_id": receipt.id,
         "amount": str(receipt.amount_inr) if receipt.amount_inr is not None else None,
         "amount_ok": amount_ok,
+        "nights_paid": nights_paid,
         "status": receipt.status,
         "status_ok": receipt.is_success,
         "payer_name": receipt.payer_name,
@@ -333,7 +363,7 @@ def send_invites(members) -> tuple[int, int]:
             f"2. Log in with this email address ({m.email}) and the participant password.\n"
             f"   Password: {settings.HS_PARTICIPANT_PASSWORD}\n"
             f"3. Open the college's official Razorpay link from the payment page there, fill in your details and pay.\n"
-            f"4. Come back and submit your payment ID, your name and your team name.\n"
+            f"4. Come back and fill in the same details there with your payment ID, and choose your accommodation nights if you paid for any.\n"
             f"5. After we verify it with the college's payment records, your entry pass unlocks.\n\n"
             f"Pay only through the link inside the portal. We are not responsible for payments made through a link "
             f"or number shared anywhere else.\n\n"

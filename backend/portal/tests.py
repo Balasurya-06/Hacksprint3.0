@@ -18,7 +18,15 @@ from .models import CollegeReceipt, EntryPass, EventConfig, FirstRoundCertificat
 
 PASSWORD = "common-test-pass"
 ADMIN_PASSWORD = "Adm#in!te$t@4X"
-PAYER = {"payer_name": "Arun K", "team_name": "Viagra Coders"}
+PAYER = {
+    "payer_name": "Arun K",
+    "college": "KAHE",
+    "department": "CSE",
+    "team_name": "Viagra Coders",
+    "email": "payer@example.com",
+    "phone": "9000012345",
+    "phone2": "",
+}
 SECRET = "test-proxy-secret-0123456789-abcdefghijklmnop"
 H = {"HTTP_X_HS_PROXY_SECRET": SECRET}
 
@@ -226,6 +234,47 @@ class StayPaymentTests(Base):
         people = {p["name"]: p for p in admin.get("/api/admin/stay").json()["people"]}
         self.assertEqual((people["Arun Kumar"]["dates"], people["Arun Kumar"]["status"]), (self.BOTH, "verified"))
         self.assertEqual((people["Bala"]["room"], people["Bala"]["status"]), ("women", "pending"))
+
+    def test_paid_for_one_night_but_chose_two(self):
+        arun, admin = self.login_member("arun@example.com"), self.login_staff()
+        self.pay(arun, "pay_BOTH12345678", stay_dates=self.BOTH, stay_room="men")
+        self.upload(admin, ("pay_BOTH12345678", 850))
+        row = admin.get("/api/admin/payments").json()["payments"][0]
+        self.assertEqual((row["match"]["exact"], row["match"]["nights_paid"]), (False, 1))
+        self.assertEqual(self.post(admin, "/api/admin/payments/verify-exact", {"confirm": True}).json()["verified"], 0)
+        url = f"/api/admin/payments/{row['id']}/verify"
+        for bad in (self.BOTH, ["2027-02-05"], "x", [1]):
+            self.assertEqual(self.post(admin, url, {"only_nights": bad}).status_code, 400, bad)
+        mail.outbox.clear()
+        self.assertEqual(self.post(admin, url, {"only_nights": ["2027-02-04"]}).status_code, 200)
+        self.assertIn("night of 6 February is NOT approved", mail.outbox[0].body)
+        sub = PaymentSubmission.objects.get()
+        self.assertEqual((sub.stay_dates, sub.amount_inr, sub.status), ("2027-02-04", 850, "verified"))
+        self.assertTrue(EntryPass.objects.filter(member=self.lead).exists())
+        # The night that wasn't approved can still be paid for.
+        r = self.pay(arun, "pay_MORE12345678", purpose="stay", stay_dates=["2027-02-06"], stay_room="men")
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_paid_only_the_entry_fee_but_chose_nights(self):
+        arun, admin = self.login_member("arun@example.com"), self.login_staff()
+        self.pay(arun, "pay_NONE12345678", stay_dates=["2027-02-04"], stay_room="men")
+        self.upload(admin, ("pay_NONE12345678", 500))
+        row = admin.get("/api/admin/payments").json()["payments"][0]
+        self.assertEqual(row["match"]["nights_paid"], 0)
+        self.assertEqual(self.post(admin, f"/api/admin/payments/{row['id']}/verify", {"only_nights": []}).status_code, 200)
+        sub = PaymentSubmission.objects.get()
+        self.assertEqual((sub.stay_dates, sub.stay_room, sub.amount_inr), ("", "", 500))
+
+    def test_same_details_as_the_college_form(self):
+        arun, admin = self.login_member("arun@example.com"), self.login_staff()
+        for field in ("payer_name", "college", "department", "team_name", "email", "phone"):
+            self.assertEqual(self.pay(arun, "pay_FORM12345678", **{field: ""}).status_code, 400, field)
+        self.pay(arun, "pay_FORM12345678")
+        csv_bytes = b"Payment ID,Amount,Status,Email,Mobil Phone\npay_FORM12345678,500,captured,payer@example.com,+919000012345\n"
+        admin.post("/api/admin/receipts/import", {"file": SimpleUploadedFile("c.csv", csv_bytes, "text/csv")})
+        row = admin.get("/api/admin/payments").json()["payments"][0]
+        self.assertEqual(row["payer"]["department"], "CSE")
+        self.assertTrue(row["match"]["email_match"] and row["match"]["phone_match"])
 
     def test_bad_choices(self):
         arun = self.login_member("arun@example.com")
@@ -576,43 +625,12 @@ class TeamNamesTests(Base):
         self.assertEqual(self.post(self.login_staff("gate1", "another-long-password-123"), "/api/admin/teams/names", {"names": "X Y"}).status_code, 403)
 
 
-class StayTests(Base):
-    BODY = {"men": 1, "women": 1, "dates": ["2027-02-04", "2027-02-06"], "arrive_at": "2027-02-04T20:30", "phone": "9876543210", "note": "Late train"}
-
-    def test_one_request_per_team_arranged_by_staff(self):
-        lead, mate = self.login_member("arun@example.com"), self.login_member("bala@example.com")
-        self.assertIsNone(lead.get("/api/me/stay").json()["stay"])
-        self.assertEqual(self.post(lead, "/api/me/stay", self.BODY).status_code, 200)
-        self.assertEqual(mate.get("/api/me/stay").json()["stay"]["women"], 1)
-        self.assertEqual(self.post(mate, "/api/me/stay", {**self.BODY, "women": 0}).status_code, 200)
-        self.assertEqual(StayRequest.objects.count(), 1)
-        self.assertEqual(self.post(lead, "/api/me/stay", {**self.BODY, "men": 9}).status_code, 400)  # more people than the team has
-        self.assertEqual(self.post(lead, "/api/me/stay", {**self.BODY, "men": 0, "women": 0}).status_code, 400)
+class OldStayRequestTests(Base):
+    def test_earlier_requests_stay_readable_but_nobody_can_send_new_ones(self):
+        StayRequest.objects.create(team=self.team, requested_by=self.lead, men=2, arrive_at=datetime(2027, 2, 4, 12, tzinfo=dt_timezone.utc), phone="9876543210")
+        self.assertEqual(self.post(self.login_member("arun@example.com"), "/api/me/stay", {}).status_code, 404)
         self.assertEqual(self.login_staff("gate1", "another-long-password-123").get("/api/admin/stay").status_code, 403)
-        admin = self.login_staff()
-        row = admin.get("/api/admin/stay").json()["requests"][0]
-        r = self.post(admin, f"/api/admin/stay/{row['id']}", {"status": "arranged", "reply": "Boys hostel"}, method="patch")
-        self.assertEqual(r.status_code, 200, r.content)
-        self.assertEqual(lead.get("/api/me/stay").json()["stay"]["reply"], "Boys hostel")
-        self.assertEqual(self.post(lead, "/api/me/stay", self.BODY).status_code, 409)  # locked once arranged
-        self.assertEqual(lead.delete("/api/me/stay").status_code, 409)
-
-    def test_only_the_nights_of_4_and_6_february(self):
-        lead = self.login_member("arun@example.com")
-        for dates in (["2027-02-04"], ["2027-02-06"], ["2027-02-04", "2027-02-06"]):
-            r = self.post(lead, "/api/me/stay", {**self.BODY, "dates": dates})
-            self.assertEqual(r.status_code, 200, r.content)
-            self.assertEqual((r.json()["stay"]["dates"], r.json()["stay"]["nights"]), (dates, len(dates)))
-        for dates in ([], None, "2027-02-04", ["2027-02-05"], ["2027-02-04", "2027-02-05"], [{}]):
-            self.assertEqual(self.post(lead, "/api/me/stay", {**self.BODY, "dates": dates}).status_code, 400, dates)
-        for arrive in ("2027-02-03T20:00", "2027-02-06T10:00", "soon"):
-            self.assertEqual(self.post(lead, "/api/me/stay", {**self.BODY, "arrive_at": arrive}).status_code, 400, arrive)
-
-    def test_cancel(self):
-        lead = self.login_member("arun@example.com")
-        self.post(lead, "/api/me/stay", self.BODY)
-        self.assertIsNone(lead.delete("/api/me/stay").json()["stay"])
-        self.assertEqual(StayRequest.objects.count(), 0)
+        self.assertEqual(self.login_staff().get("/api/admin/stay").json()["requests"][0]["dates"], ["2027-02-04"])
 
 
 class FirstRoundCertificateTests(Base):

@@ -14,16 +14,18 @@ import Icon, { Brand, MenuButton } from "@/components/ops/Icon";
 /* Downloaded only when opened, so the dashboard itself appears sooner. */
 const loading = () => <div className="ops-spinner" aria-label="Loading" />;
 const EntryPass = dynamic(() => import("./EntryPass"), { loading });
-const StayPanel = dynamic(() => import("./StayPanel"), { loading });
 const AfterEventPanel = dynamic(() => import("./AfterEventPanel"), { loading });
 
 type PayStatus = "unpaid" | "pending" | "verified" | "rejected";
+/* The same fields as the college's Razorpay page. */
+type Payer = { payer_name: string; college: string; department: string; team_name: string; email: string; phone: string; phone2: string };
 type Submission = {
   id: number;
   transaction_id: string;
   amount_inr: number;
   stay_dates: string[];
   stay_room: StayRoom;
+  payer: Partial<Payer>;
   paid_on: string | null;
   status: "pending" | "verified" | "rejected";
   reject_reason: string;
@@ -244,7 +246,6 @@ function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDa
             <div style={{ maxWidth: 860 }}>
               <AccommodationCard dash={dash} />
               <StayPaymentCard dash={dash} setDash={setDash} onPayEntry={() => openTab("payment")} />
-              <StayPanel phone={me.phone} teamSize={team.size} />
               <SafePaymentCard />
             </div>
           )}
@@ -347,7 +348,7 @@ function progressSteps(dash: Dashboard) {
   return [
     { label: "Logged in", done: true },
     { label: `Pay ₹${config.fee_inr} (plus accommodation, only if you need it) on the college's official Razorpay link`, done: status === "pending" || status === "verified" },
-    { label: "Submit your payment ID, name and team name here", done: status === "pending" || status === "verified" },
+    { label: "Submit the same details and your payment ID here", done: status === "pending" || status === "verified" },
     { label: "Organisers match it with the college's payment records", done: status === "verified" },
     { label: "Download your personal entry pass", done: me.pass_ready },
   ];
@@ -451,7 +452,7 @@ function OverviewView({ dash, go }: { dash: Dashboard; go: (t: TabId) => void })
         </div>
       )}
       <RuleNotice />
-      <AccommodationCard dash={dash} onRequest={() => go("stay")} />
+      <AccommodationCard dash={dash} onOpen={() => go("stay")} />
 
       <div className="ops-dash">
         <div>
@@ -558,7 +559,7 @@ function OfficialNumbers({ message }: { message: string }) {
   );
 }
 
-function AccommodationCard({ dash, onRequest }: { dash: Dashboard; onRequest?: () => void }) {
+function AccommodationCard({ dash, onOpen }: { dash: Dashboard; onOpen?: () => void }) {
   const { me, team } = dash;
   return (
     <div className="ops-card ops-card--stay" style={{ marginBottom: 18 }}>
@@ -575,14 +576,14 @@ function AccommodationCard({ dash, onRequest }: { dash: Dashboard; onRequest?: (
       </ol>
       <p className="ops-alert ops-alert--warn" style={{ margin: "0 0 14px" }}>{EVENT_HALL_RULE}</p>
       <p style={{ margin: "0 0 14px" }}>
-        Each person pays for their own stay on the same official link as the entry fee. One member also sends the team&apos;s request, so we know when you arrive.
+        There is no separate request form. Each person pays for their own nights on the same official link as the entry fee, and chooses those nights when submitting the payment ID here.
       </p>
-      {onRequest && (
-        <button className="ops-btn ops-btn--primary" style={{ marginBottom: 12 }} onClick={onRequest}>
-          <Icon name="home" /> Request accommodation
+      {onOpen && (
+        <button className="ops-btn ops-btn--primary" style={{ marginBottom: 12 }} onClick={onOpen}>
+          <Icon name="home" /> Choose accommodation
         </button>
       )}
-      <OfficialNumbers message={`Hi, I need accommodation for the HackSprint 3.0 final round. Name: ${me.name}. Team: ${team.code} ${team.name}.`} />
+      <OfficialNumbers message={`Hi, I have a question about accommodation for the HackSprint 3.0 final round. Name: ${me.name}. Team: ${team.code} ${team.name}.`} />
     </div>
   );
 }
@@ -798,8 +799,14 @@ function PaymentPanel({ dash, setDash, purpose, taken = [] }: { dash: Dashboard;
   const ready = nights.length ? room !== "" : entry;
   const sub = me.submission;
   const [txn, setTxn] = useState("");
-  const [payer, setPayer] = useState(me.name);
-  const [teamName, setTeamName] = useState(team.name);
+  // Filled in from what we already know; they only correct it to match what they typed on the college page.
+  const [payer, setPayer] = useState<Payer>({ payer_name: me.name, college: me.college || "", department: "", team_name: team.name, email: me.email, phone: me.phone || "", phone2: "", ...sub?.payer });
+  const field = (key: keyof Payer, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <label className="ops-field">
+      <span>{label}</span>
+      <input className="ops-input" required minLength={2} maxLength={80} value={payer[key]} onChange={(e) => setPayer({ ...payer, [key]: e.target.value })} {...props} />
+    </label>
+  );
   const [paidOn, setPaidOn] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -840,7 +847,7 @@ function PaymentPanel({ dash, setDash, purpose, taken = [] }: { dash: Dashboard;
     setBusy(true);
     setError("");
     try {
-      const d = await api<Dashboard>("me/payment", { body: { transaction_id: txn.trim(), payer_name: payer.trim(), team_name: teamName.trim(), paid_on: paidOn || null, purpose, stay_dates: nights, stay_room: room } });
+      const d = await api<Dashboard>("me/payment", { body: { transaction_id: txn.trim(), ...payer, paid_on: paidOn || null, purpose, stay_dates: nights, stay_room: room } });
       setDash(d);
     } catch (err) {
       setError(errorText(err));
@@ -886,7 +893,7 @@ function PaymentPanel({ dash, setDash, purpose, taken = [] }: { dash: Dashboard;
       <ol className="ops-steps">
         <li>Open the official link below.</li>
         <li>Fill in your details on the college page, check the total and pay.</li>
-        <li>Come back here and submit your payment ID, name and team name.</li>
+        <li>Come back here and fill in the same details with your payment ID.</li>
       </ol>
 
       {payment_url && (
@@ -920,25 +927,34 @@ function PaymentPanel({ dash, setDash, purpose, taken = [] }: { dash: Dashboard;
         <p className="ops-small" style={{ marginTop: -6 }}>
           Find it on the payment success screen or in the receipt email/SMS from Razorpay. It usually starts with <code className="ops-mono">pay_</code>. Don&apos;t enter your bank&apos;s UPI reference number unless the receipt has no other ID.
         </p>
+        <p className="ops-small">Fill these in exactly as you did on the college page.</p>
         <div className="ops-row">
-          <label className="ops-field">
-            <span>Your name (as on the payment)</span>
-            <input className="ops-input" required minLength={2} maxLength={80} autoComplete="name" value={payer} onChange={(e) => setPayer(e.target.value)} />
-          </label>
-          <label className="ops-field">
-            <span>Team name</span>
-            <input className="ops-input" required minLength={2} maxLength={80} value={teamName} onChange={(e) => setTeamName(e.target.value)} />
-          </label>
+          {field("payer_name", "Payer name", { autoComplete: "name" })}
+          {field("college", "College name", { maxLength: 120 })}
+        </div>
+        <div className="ops-row">
+          {field("department", "Department")}
+          {field("team_name", "Team name")}
+        </div>
+        {field("email", "Email", { type: "email", maxLength: 254 })}
+        <div className="ops-row">
+          {field("phone", "Mobile phone", { type: "tel", inputMode: "tel", minLength: 10, maxLength: 15 })}
+          {field("phone2", "Mobile number 2 (optional)", { type: "tel", inputMode: "tel", required: false, minLength: 10, maxLength: 15 })}
         </div>
         <label className="ops-field">
           <span>Payment date (optional)</span>
           <input className="ops-input" type="date" min="2026-01-01" max={today} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
         </label>
+        <div className="ops-alert">
+          <b>Accommodation:</b> {nights.length ? `night of ${stayNights(nights)}` : entry ? "not needed" : "choose a night above"}. <b>Amount paid: ₹{total}</b>
+          <br />
+          Choose only the nights you paid for (change them above). If you choose 2 nights but paid for 1, only 1 night will be approved.
+        </div>
         <label className="ops-check">
           <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />I paid ₹{total} for myself ({me.name}) and this ID is from my own receipt.
         </label>
         {error && <div className="ops-alert ops-alert--error">{error}</div>}
-        <button className="ops-btn ops-btn--good ops-btn--block" disabled={busy || !confirm || !ready || txn.trim().length < 6 || payer.trim().length < 2 || teamName.trim().length < 2}>
+        <button className="ops-btn ops-btn--good ops-btn--block" disabled={busy || !confirm || !ready || txn.trim().length < 6}>
           {busy ? "Submitting…" : "Submit for verification"}
         </button>
       </form>
