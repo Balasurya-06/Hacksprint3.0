@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
-import { STAY_NIGHTS, stayNights } from "@/lib/stay";
+import { arrivalText, STAY_BEFORE, STAY_NIGHTS, stayNights } from "@/lib/stay";
 import { Notice } from "./shared";
 
 type Row = { id: number; men: number; women: number; dates: string[]; phone: string; note: string; team_code: string; team_name: string };
 /* One person's payment that includes accommodation. */
-type Person = { id: number; name: string; phone: string; team_code: string; team_name: string; dates: string[]; room: string; status: "pending" | "verified" };
+type Person = { id: number; name: string; phone: string; team_code: string; team_name: string; dates: string[]; room: string; arrival: string; status: "pending" | "verified" };
 
 export default function StayTab() {
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -28,44 +28,52 @@ export default function StayTab() {
     load();
   }, [load]);
 
-  const beds = useMemo(() => {
-    // Beds with a verified payment on each night, e.g. "12 / 8".
-    const perNight = (room: string) =>
-      STAY_NIGHTS.map((night) => people.filter((p) => p.status === "verified" && p.room === room && p.dates.includes(night.date)).length).join(" / ");
-    return { men: perNight("men"), women: perNight("women") };
-  }, [people]);
-
   if (!rows) return error ? <Notice kind="error">{error}</Notice> : <div className="ops-spinner" />;
-  const pending = people.filter((p) => p.status === "pending").length;
-
   return (
     <>
       {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
-      <div className="ops-grid ops-grid--stats" style={{ marginBottom: 16 }}>
-        <div className={`ops-stat ${pending ? "ops-stat--warn" : ""}`}><b>{pending}</b><span>Waiting for verification</span></div>
-        <div className="ops-stat"><b>{beds.men}</b><span>Men&apos;s beds paid (4 / 6 Feb)</span></div>
-        <div className="ops-stat"><b>{beds.women}</b><span>Women&apos;s beds paid (4 / 6 Feb)</span></div>
-        <div className="ops-stat ops-stat--good"><b>{people.filter((p) => p.status === "verified").length}</b><span>Verified payments</span></div>
-      </div>
-      <h2 className="ops-h2">Who has paid ({people.length})</h2>
-      <p className="ops-small" style={{ margin: "4px 0 12px" }}>From the payments people submitted. Give a bed only when the payment is verified.</p>
-      <div className="ops-table-wrap" style={{ marginBottom: 28 }}>
-        <table className="ops-table ops-table--cards">
-          <thead><tr><th>Person</th><th>Team</th><th>Nights</th><th>For</th><th>Payment</th></tr></thead>
-          <tbody>
-            {people.map((p) => (
-              <tr key={p.id}>
-                <td data-label="Person"><b>{p.name}</b><div className="ops-small"><a className="ops-link" href={`tel:${p.phone}`}>{p.phone}</a></div></td>
-                <td data-label="Team">{p.team_name}<div className="ops-small ops-mono">{p.team_code}</div></td>
-                <td data-label="Nights">{stayNights(p.dates)}</td>
-                <td data-label="For">{p.room === "women" ? "Women" : "Men"}</td>
-                <td data-label="Payment"><span className={`ops-badge ops-badge--${p.status}`}>{p.status}</span></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {people.length === 0 && <div className="ops-empty">Nobody has paid for accommodation yet.</div>}
-      </div>
+      {STAY_NIGHTS.map((night) => {
+        const first = night.date === STAY_BEFORE;
+        // Earliest arrival first; people who gave no time go last.
+        const list = people.filter((p) => p.dates.includes(night.date)).sort((a, b) => (first ? (a.arrival || "99").localeCompare(b.arrival || "99") : 0));
+        const beds = (room: string) => list.filter((p) => p.status === "verified" && p.room === room).length;
+        const pending = list.filter((p) => p.status === "pending").length;
+        return (
+          <section key={night.date} className="ops-card" style={{ marginBottom: 18 }}>
+            <div className="ops-card-head">
+              <div>
+                <h2 className="ops-h2">{night.label}</h2>
+                <p className="ops-muted" style={{ margin: 0 }}>{night.hint}</p>
+              </div>
+              <p style={{ margin: 0 }}>
+                Beds to give: <b>{beds("men")} men</b>, <b>{beds("women")} women</b>
+                {pending > 0 && <span style={{ color: "#ffd34d" }}> · {pending} payment{pending > 1 ? "s" : ""} still to check</span>}
+              </p>
+            </div>
+            {list.length > 0 ? (
+              <div className="ops-table-wrap">
+                <table className="ops-table ops-table--cards">
+                  <thead><tr>{first && <th>Reaches at</th>}<th>Name</th><th>Phone</th><th>Team</th><th>For</th><th>Payment</th></tr></thead>
+                  <tbody>
+                    {list.map((p) => (
+                      <tr key={p.id}>
+                        {first && <td data-label="Reaches at"><b>{p.arrival ? arrivalText(p.arrival) : "Not given"}</b></td>}
+                        <td data-label="Name"><b>{p.name}</b></td>
+                        <td data-label="Phone"><a className="ops-link" href={`tel:${p.phone}`}>{p.phone}</a></td>
+                        <td data-label="Team">{p.team_name}</td>
+                        <td data-label="For">{p.room === "women" ? "Women" : "Men"}</td>
+                        <td data-label="Payment"><span className={`ops-badge ops-badge--${p.status}`}>{p.status}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="ops-muted" style={{ margin: 0 }}>Nobody has chosen this night yet.</p>
+            )}
+          </section>
+        );
+      })}
       {/* Requests sent through the old form, if there were any. New ones can't be sent. */}
       {rows.length > 0 && (
         <details>

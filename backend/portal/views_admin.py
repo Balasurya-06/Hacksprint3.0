@@ -392,13 +392,13 @@ def member_record_payment(request, member_id: int):
     data = read_json(request)
     txn = clean_txn(data.get("transaction_id"))
     note = clean_text(data.get("note"), "Note", max_len=300, required=False)
-    nights, room = clean_stay(data)
+    nights, room, arrival = clean_stay(data, need_arrival=False)
     try:
         with transaction.atomic():
             m = Member.objects.select_for_update().filter(pk=member_id).first()
             if m is None:
                 raise ApiError("Member not found.", 404)
-            sub = create_claim(m, txn, data.get("purpose") or "entry", nights, room, recorded_by_admin=True, admin_note=note)
+            sub = create_claim(m, txn, data.get("purpose") or "entry", nights, room, stay_arrival=arrival, recorded_by_admin=True, admin_note=note)
     except IntegrityError:
         raise ApiError("That transaction ID is already claimed by another member.", 409)
     verify_submission(sub.id, request.user, note or "Recorded by organiser")

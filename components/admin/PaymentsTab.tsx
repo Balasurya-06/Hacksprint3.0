@@ -1,36 +1,97 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, Fragment, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorText, formatDate } from "@/lib/api";
-import { STAY_NIGHT_INR, stayNights } from "@/lib/stay";
+import { arrivalText, STAY_BEFORE, STAY_NIGHT_INR, stayNights } from "@/lib/stay";
 import { Modal, Notice, type Can, type PaymentRow } from "./shared";
 
 type Filter = "pending" | "verified" | "rejected" | "all";
+type Only = "all" | "stay" | "exact" | "missing";
 
 /* What the payment is for, e.g. "Entry + 4 Feb and 6 Feb (men)". */
 const paidFor = (r: PaymentRow) =>
   [r.purpose === "entry" ? "Entry" : "", r.stay_dates.length ? `Stay ${stayNights(r.stay_dates)} (${r.stay_room})` : ""].filter(Boolean).join(" + ");
 
-function MatchCell({ row }: { row: PaymentRow }) {
+/* One plain answer: does the college's list agree? */
+function CollegeCheck({ row }: { row: PaymentRow }) {
   const m = row.match;
-  if (!m.found) {
+  if (!m.found)
     return (
-      <div className="ops-match">
-        <span className="bad">✕ Not in college list</span>
-        {row.case_mismatch_with && <span className="warn">⚠ List has {row.case_mismatch_with} (different capital letters)</span>}
-      </div>
+      <dd className={row.status === "pending" ? "warn" : ""}>
+        Not in the list yet
+        <small>{row.case_mismatch_with ? `The list has ${row.case_mismatch_with} (different capital letters)` : row.status === "pending" ? "Upload the latest college list, then check again" : ""}</small>
+      </dd>
     );
-  }
+  if (m.exact) return <dd className="ok">✓ Matches{!m.email_match && !m.phone_match && <small>Payer in list: {m.payer_name || m.email || m.phone || "no name"}</small>}</dd>;
   return (
-    <div className="ops-match">
-      <span className={m.exact ? "ok" : "warn"}>{m.exact ? "✓ Exact match" : "⚠ Found, check details"}</span>
-      <span className={m.amount_ok ? "ok" : "bad"}>Amount: {m.amount ?? "?"} {m.amount_ok ? "" : `(expected ₹${row.amount_inr})`}</span>
-      {m.nights_paid != null && <span className="bad">Chose {row.stay_dates.length} night{row.stay_dates.length > 1 ? "s" : ""}, paid for {m.nights_paid || "none"}</span>}
-      <span className={m.status_ok ? "ok" : "bad"}>Status: {m.status || "listed"}</span>
-      <span className={m.email_match || m.phone_match ? "ok" : "warn"}>
-        Payer: {m.payer_name || m.email || m.phone || "—"} {m.email_match ? "· email ✓" : ""} {m.phone_match ? "· phone ✓" : ""}
-      </span>
-    </div>
+    <dd className="bad">
+      {!m.status_ok ? `Payment ${m.status || "not successful"}` : m.nights_paid != null ? `Paid for ${m.nights_paid || "no"} night${m.nights_paid === 1 ? "" : "s"}, chose ${row.stay_dates.length}` : "Wrong amount"}
+      <small>Paid ₹{Number(m.amount ?? 0)}, should be ₹{row.amount_inr}</small>
+    </dd>
+  );
+}
+
+function PaymentCard({ row: r, children }: { row: PaymentRow; children: ReactNode }) {
+  const more: [string, string | null | undefined][] = [
+    ["Email", r.member.email],
+    ["Phone", r.member.phone],
+    ["Name on payment", r.payer.payer_name],
+    ["College", r.payer.college],
+    ["Department", r.payer.department],
+    ["Team typed", r.payer.team_name],
+    ["Email typed", r.payer.email],
+    ["Phone typed", [r.payer.phone, r.payer.phone2].filter(Boolean).join(", ")],
+    ["Submitted", formatDate(r.created_at)],
+    ["Checked by", r.reviewed_by && `${r.reviewed_by}${r.reviewed_at ? `, ${formatDate(r.reviewed_at)}` : ""}`],
+    ["Note", [r.payer_note, r.admin_note, r.recorded_by_admin && "Recorded by organiser"].filter(Boolean).join(" · ")],
+  ];
+  return (
+    <article className="ops-pay">
+      <div className="ops-pay-top">
+        <div>
+          <h3>{r.member.name}</h3>
+          <p>{r.team.name} · {r.team.code}{r.member.is_leader ? " · Team lead" : ""}</p>
+        </div>
+        <div className="ops-pay-sum">
+          <strong>₹{r.amount_inr}</strong>
+          <span className={`ops-badge ops-badge--${r.status}`}>{r.status}</span>
+        </div>
+      </div>
+      <dl className="ops-pay-facts">
+        <div>
+          <dt>Accommodation</dt>
+          {r.stay_dates.length ? (
+            <dd>
+              <b>{stayNights(r.stay_dates)}</b> · {r.stay_room === "women" ? "Women" : "Men"}
+              {r.stay_dates.includes(STAY_BEFORE) && <small>Reaches on 4 Feb: {r.stay_arrival ? arrivalText(r.stay_arrival) : "time not given"}</small>}
+            </dd>
+          ) : (
+            <dd>Not needed</dd>
+          )}
+        </div>
+        <div>
+          <dt>Payment ID</dt>
+          <dd>
+            <span className="ops-mono" style={{ userSelect: "all" }}>{r.transaction_id}</span>
+            {r.paid_on && <small>Paid on {formatDate(r.paid_on, false)}</small>}
+          </dd>
+        </div>
+        <div>
+          <dt>College list</dt>
+          <CollegeCheck row={r} />
+        </div>
+      </dl>
+      {r.reject_reason && <p className="ops-alert ops-alert--error" style={{ margin: "0 0 14px" }}>{r.reject_reason}</p>}
+      <div className="ops-pay-foot">
+        <details>
+          <summary className="ops-link">Contact and all details</summary>
+          <dl className="ops-kv">
+            {more.filter(([, v]) => v).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
+          </dl>
+        </details>
+        <div className="ops-actions">{children}</div>
+      </div>
+    </article>
   );
 }
 
@@ -40,7 +101,7 @@ const searchText = (r: PaymentRow) =>
 export default function PaymentsTab({ can }: { can: Can }) {
   const [rows, setRows] = useState<PaymentRow[] | null>(null);
   const [filter, setFilter] = useState<Filter>("pending");
-  const [matchOnly, setMatchOnly] = useState<"all" | "exact" | "missing">("all");
+  const [only, setOnly] = useState<Only>("all");
   const [q, setQ] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
   const [rejecting, setRejecting] = useState<PaymentRow | null>(null);
@@ -72,22 +133,15 @@ export default function PaymentsTab({ can }: { can: Can }) {
     const needle = q.trim().toLowerCase();
     return (rows || []).filter((r) => {
       if (filter !== "all" && r.status !== filter) return false;
-      if (matchOnly === "exact" && !r.match.exact) return false;
-      if (matchOnly === "missing" && r.match.found) return false;
+      if (only === "stay" && !r.stay_dates.length) return false;
+      if (only === "exact" && !r.match.exact) return false;
+      if (only === "missing" && r.match.found) return false;
       if (!needle) return true;
       return searchText(r).includes(needle);
     });
-  }, [rows, filter, matchOnly, q]);
+  }, [rows, filter, only, q]);
 
-  // Always listed under the queue, latest verification first. Follows the search box, not the two filters.
-  const verified = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const at = (r: PaymentRow) => new Date(r.reviewed_at || r.created_at).getTime();
-    return (rows || [])
-      .filter((r) => r.status === "verified" && (!needle || searchText(r).includes(needle)))
-      .sort((a, b) => at(b) - at(a));
-  }, [rows, q]);
-  const verifiedTotal = verified.reduce((sum, r) => sum + r.amount_inr, 0);
+  const shownTotal = shown.reduce((sum, r) => sum + r.amount_inr, 0);
 
   const act = async (row: PaymentRow, action: "verify" | "reopen", onlyNights?: string[]) => {
     const question = onlyNights
@@ -135,165 +189,69 @@ export default function PaymentsTab({ can }: { can: Can }) {
       {msg && <Notice kind="ok" onClose={() => setMsg("")}>{msg}</Notice>}
       {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
 
+      <div className="ops-filter" role="group" aria-label="Show payments">
+        {([["pending", "To check"], ["verified", "Verified"], ["rejected", "Rejected"], ["all", "All"]] as const).map(([id, label]) => (
+          <button key={id} className={filter === id ? "is-active" : ""} aria-pressed={filter === id} onClick={() => setFilter(id)}>
+            {label} ({counts[id]})
+          </button>
+        ))}
+      </div>
       <div className="ops-toolbar">
-        <select className="ops-select" value={filter} onChange={(e) => setFilter(e.target.value as Filter)} aria-label="Status filter">
-          <option value="pending">Pending ({counts.pending})</option>
-          <option value="verified">Verified ({counts.verified})</option>
-          <option value="rejected">Rejected ({counts.rejected})</option>
-          <option value="all">All ({counts.all})</option>
-        </select>
-        <select className="ops-select" value={matchOnly} onChange={(e) => setMatchOnly(e.target.value as typeof matchOnly)} aria-label="Match filter">
-          <option value="all">Any match</option>
-          <option value="exact">Exact matches only</option>
+        <input className="ops-input" placeholder="Search name, team, phone or payment ID" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
+        <select className="ops-select" value={only} onChange={(e) => setOnly(e.target.value as Only)} aria-label="Narrow the list">
+          <option value="all">Everyone</option>
+          <option value="stay">With accommodation</option>
+          <option value="exact">Matches college list</option>
           <option value="missing">Not in college list</option>
         </select>
-        <input className="ops-input" placeholder="Search name, email, phone, team, transaction ID…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
-        <button className="ops-btn ops-btn--good" onClick={bulk} disabled={bulkBusy || counts.exact === 0}>
-          {bulkBusy ? "Verifying…" : `Verify all exact matches (${counts.exact})`}
-        </button>
-        <button className="ops-btn" onClick={load}>↻</button>
+        {counts.exact > 0 && (
+          <button className="ops-btn ops-btn--good" onClick={bulk} disabled={bulkBusy}>
+            {bulkBusy ? "Verifying…" : `Verify all that match (${counts.exact})`}
+          </button>
+        )}
+        <button className="ops-btn" onClick={load} aria-label="Refresh">↻</button>
       </div>
 
       {!rows ? (
         <div className="ops-spinner" />
       ) : (
-        <div className="ops-table-wrap">
-          <table className="ops-table ops-table--cards">
-            <thead>
-              <tr>
-                <th>Participant</th>
-                <th>Team</th>
-                <th>Transaction ID</th>
-                <th>Submitted</th>
-                <th>College list check</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((r) => (
-                <tr key={r.id}>
-                  <td data-label="Participant">
-                    <b>{r.member.name}</b> {r.member.is_leader && <span className="ops-badge ops-badge--lead">Lead</span>}
-                    <div className="ops-small">{r.member.email}</div>
-                    <div className="ops-small">{r.member.phone}</div>
-                  </td>
-                  <td data-label="Team">
-                    <span className="ops-mono">{r.team.code}</span>
-                    <div className="ops-small">{r.team.name}</div>
-                  </td>
-                  <td data-label="Transaction ID">
-                    <span className="ops-mono" style={{ userSelect: "all" }}>{r.transaction_id}</span>
-                    <div className="ops-small"><b>₹{r.amount_inr}</b> · {paidFor(r)}</div>
-                    {r.payer.payer_name && (
-                      <details className="ops-small">
-                        <summary className="ops-link" style={{ cursor: "pointer" }}>Payer: {r.payer.payer_name}</summary>
-                        {[r.payer.college, r.payer.department, r.payer.team_name, r.payer.email, r.payer.phone, r.payer.phone2].filter(Boolean).map((v, i) => <div key={i}>{v}</div>)}
-                      </details>
-                    )}
-                    {r.payer_note && <div className="ops-small">{r.payer_note}</div>}
-                    {r.paid_on && <div className="ops-small">Paid on {formatDate(r.paid_on, false)}</div>}
-                    {r.recorded_by_admin && <div className="ops-small">Recorded by organiser</div>}
-                  </td>
-                  <td data-label="Submitted" className="ops-small">{formatDate(r.created_at)}</td>
-                  <td data-label="College list check"><MatchCell row={r} /></td>
-                  <td data-label="Status">
-                    <span className={`ops-badge ops-badge--${r.status}`}>{r.status}</span>
-                    {r.reviewed_by && <div className="ops-small">by {r.reviewed_by}</div>}
-                    {r.reject_reason && <div className="ops-small">“{r.reject_reason}”</div>}
-                  </td>
-                  <td data-label="Actions">
-                    <div className="ops-actions">
-                      {r.status === "pending" ? (
-                        <>
-                          {r.match.nights_paid == null ? (
-                            <button className="ops-btn ops-btn--sm ops-btn--good" disabled={busyId === r.id} onClick={() => act(r, "verify")}>
-                              Verify
-                            </button>
-                          ) : (
-                            /* Paid for fewer nights than chosen: approve only what the money covers. */
-                            (r.match.nights_paid === 0 ? [[]] : r.stay_dates.map((d) => [d])).map((only) => (
-                              <button key={only.join()} className="ops-btn ops-btn--sm ops-btn--good" disabled={busyId === r.id} onClick={() => act(r, "verify", only)}>
-                                {only.length ? `Verify, ${stayNights(only)} only` : "Verify, no stay"}
-                              </button>
-                            ))
-                          )}
-                          <button className="ops-btn ops-btn--sm ops-btn--danger" disabled={busyId === r.id} onClick={() => setRejecting(r)}>
-                            Reject
-                          </button>
-                        </>
-                      ) : can(null) ? (
-                        <button className="ops-btn ops-btn--sm" disabled={busyId === r.id} onClick={() => act(r, "reopen")}>
-                          Undo
-                        </button>
-                      ) : (
-                        <span className="ops-small">Only the admin can undo</span>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {shown.length === 0 && <div className="ops-empty">Nothing here.</div>}
-        </div>
-      )}
-
-      {rows && filter !== "verified" && filter !== "all" && (
-        <section style={{ marginTop: 32 }} aria-labelledby="verified-payments">
-          <h2 className="ops-h2" id="verified-payments">Verified payments ({verified.length})</h2>
-          <p className="ops-small" style={{ margin: "4px 0 12px" }}>
-            Total ₹{verifiedTotal.toLocaleString("en-IN")}{q.trim() ? " for this search" : ""} · latest first
+        <>
+          <p className="ops-muted" style={{ margin: "0 0 12px" }}>
+            {shown.length} payment{shown.length === 1 ? "" : "s"} · ₹{shownTotal.toLocaleString("en-IN")}
           </p>
-          <div className="ops-table-wrap">
-            <table className="ops-table ops-table--cards">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Participant</th>
-                  <th>Team</th>
-                  <th>Transaction ID</th>
-                  <th>Amount</th>
-                  <th>Verified</th>
-                  {can(null) && <th>Actions</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {verified.map((r, i) => (
-                  <tr key={r.id}>
-                    <td data-label="#" className="ops-small">{i + 1}</td>
-                    <td data-label="Participant">
-                      <b>{r.member.name}</b> {r.member.is_leader && <span className="ops-badge ops-badge--lead">Lead</span>}
-                      <div className="ops-small">{r.member.email}</div>
-                      <div className="ops-small">{r.member.phone}</div>
-                    </td>
-                    <td data-label="Team">
-                      <span className="ops-mono">{r.team.code}</span>
-                      <div className="ops-small">{r.team.name}</div>
-                    </td>
-                    <td data-label="Transaction ID">
-                      <span className="ops-mono" style={{ userSelect: "all" }}>{r.transaction_id}</span>
-                      {r.recorded_by_admin && <div className="ops-small">Recorded by organiser</div>}
-                    </td>
-                    <td data-label="Amount">₹{r.amount_inr}<div className="ops-small">{paidFor(r)}</div></td>
-                    <td data-label="Verified" className="ops-small">
-                      {r.reviewed_at ? formatDate(r.reviewed_at) : "—"}
-                      {r.reviewed_by && <div>by {r.reviewed_by}</div>}
-                    </td>
-                    {can(null) && (
-                      <td data-label="Actions">
-                        <button className="ops-btn ops-btn--sm" disabled={busyId === r.id} onClick={() => act(r, "reopen")}>
-                          Undo
+          <div className="ops-pays">
+            {shown.map((r) => (
+              <PaymentCard key={r.id} row={r}>
+                {r.status === "pending" ? (
+                  <>
+                    <button className="ops-btn ops-btn--danger" disabled={busyId === r.id} onClick={() => setRejecting(r)}>
+                      Reject
+                    </button>
+                    {r.match.nights_paid == null ? (
+                      <button className="ops-btn ops-btn--good" disabled={busyId === r.id} onClick={() => act(r, "verify")}>
+                        Verify
+                      </button>
+                    ) : (
+                      /* Paid for fewer nights than chosen: approve only what the money covers. */
+                      (r.match.nights_paid === 0 ? [[]] : r.stay_dates.map((d) => [d])).map((nights) => (
+                        <button key={nights.join()} className="ops-btn ops-btn--good" disabled={busyId === r.id} onClick={() => act(r, "verify", nights)}>
+                          {nights.length ? `Verify, ${stayNights(nights)} only` : "Verify, no stay"}
                         </button>
-                      </td>
+                      ))
                     )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {verified.length === 0 && <div className="ops-empty">{q.trim() ? "No verified payments match your search." : "No verified payments yet."}</div>}
+                  </>
+                ) : can(null) ? (
+                  <button className="ops-btn ops-btn--sm" disabled={busyId === r.id} onClick={() => act(r, "reopen")}>
+                    Undo
+                  </button>
+                ) : (
+                  <span className="ops-small">Only the admin can undo</span>
+                )}
+              </PaymentCard>
+            ))}
           </div>
-        </section>
+          {shown.length === 0 && <div className="ops-empty">{filter === "pending" && !q && only === "all" ? "Nothing to check. All done!" : "No payments here."}</div>}
+        </>
       )}
 
       {rejecting && (

@@ -6,6 +6,11 @@ export const STAY_NIGHTS = [
   { date: STAY_BEFORE, short: "4 Feb", label: "Night of 4 February", hint: "Before the event" },
   { date: STAY_AFTER, short: "6 Feb", label: "Night of 6 February", hint: "After the event ends. Leave on the morning of 7 February" },
 ];
+/* "18:30" → "6:30 PM" */
+export const arrivalText = (t: string) => {
+  const [h, m] = t.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
 /* Per person per night, as on the college's Razorpay page. The server uses STAY_NIGHT_INR in services.py. */
 export const STAY_NIGHT_INR = 350;
 export const EVENT_HALL_RULE =

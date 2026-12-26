@@ -32,7 +32,7 @@ const TABS: { id: TabId; label: string; title: string; hint: string; icon: strin
   { id: "receipts", label: "College payment list", title: "College payment list", hint: "Upload the accounts office's payment report", icon: "file", perm: "receipts", group: "Payments" },
   { id: "teams", label: "Teams & members", title: "Teams & members", hint: "Shortlist, members, contacts and passes", icon: "users", perm: "teams_view", group: "Participants" },
   { id: "medical", label: "Medical & needs", title: "Medical & special needs", hint: "What participants asked you to know", icon: "heart", perm: "medical", group: "Participants" },
-  { id: "stay", label: "Accommodation", title: "Accommodation", hint: "Who has paid for which night", icon: "home", perm: "stay", group: "Participants" },
+  { id: "stay", label: "Accommodation", title: "Accommodation", hint: "Who is staying each night, and when they reach", icon: "home", perm: "stay", group: "Participants" },
   { id: "checkin", label: "Gate check-in", title: "Gate check-in", hint: "Scan entry passes at the venue", icon: "scan", perm: "checkin", group: "Event day" },
   { id: "meals", label: "Food & drinks", title: "Food & drinks", hint: "One plate per pass for every meal, unlimited tea & coffee", icon: "food", perm: "meals", group: "Event day" },
   { id: "feedback", label: "Feedback & certificates", title: "Feedback & certificates", hint: "Open these when the event ends", icon: "award", perm: "feedback", group: "Event day" },

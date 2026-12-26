@@ -35,6 +35,9 @@ from .services import (
     submit_payment,
 )
 
+# Nobody could pay on the college's page before this day. Keep in step with PAYMENTS_FROM in lib/fee.ts.
+PAYMENTS_FROM = date(2026, 12, 26)
+
 # One answer for every failure, so the form doesn't reveal who is registered or shortlisted.
 LOGIN_FAILED = "Wrong email or password. Use the email you registered with. Only members of shortlisted teams can log in."
 
@@ -123,14 +126,12 @@ def submit_txn(request):
     enforce_limit(f"txn:{member.id}", 10, 3600)
     data = read_json(request)
     txn = clean_txn(data.get("transaction_id"))
-    paid_on = None
-    if data.get("paid_on"):
-        try:
-            paid_on = date.fromisoformat(str(data["paid_on"]))
-        except ValueError:
-            raise ApiError("Payment date is not valid.")
-        if paid_on > timezone.localdate() or paid_on.year < 2026:
-            raise ApiError("Payment date is not valid.")
+    try:
+        paid_on = date.fromisoformat(str(data.get("paid_on") or ""))
+    except ValueError:
+        raise ApiError("Choose the date you paid.")
+    if not PAYMENTS_FROM <= paid_on <= timezone.localdate():
+        raise ApiError(f"The payment date must be between {PAYMENTS_FROM:%d %b %Y} and today.")
     # The same fields as the college page, so the organisers can find the payment in the college's list.
     payer = {
         "payer_name": clean_text(data.get("payer_name"), "Payer name", max_len=80, min_len=2),
@@ -141,8 +142,8 @@ def submit_txn(request):
         "phone": clean_phone(data.get("phone"), "Mobile phone", required=True),
         "phone2": clean_phone(data.get("phone2"), "Mobile number 2"),
     }
-    nights, room = clean_stay(data)
-    sub = submit_payment(member, txn, paid_on, payer, data.get("purpose") or "entry", nights, room)
+    nights, room, arrival = clean_stay(data)
+    sub = submit_payment(member, txn, paid_on, payer, data.get("purpose") or "entry", nights, room, arrival)
     audit(request, "payment_submitted", member.email, transaction_id=txn, submission=sub.id)
     member.refresh_from_db()
     return JsonResponse(_dashboard(member))

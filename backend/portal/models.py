@@ -148,6 +148,8 @@ class PaymentSubmission(models.Model):
     stay_room = models.CharField(max_length=10, blank=True, default="", db_default="", choices=[("men", "Men's"), ("women", "Women's")])
     transaction_id = models.CharField(max_length=40, db_index=True)
     amount_inr = models.PositiveIntegerField()
+    # When they reach the college on 4 February ("18:30"). Asked only for that night.
+    stay_arrival = models.CharField(max_length=5, blank=True, default="", db_default="")
     # The same details they typed on the college's payment page, so the two lists can be compared.
     payer_details = models.JSONField(null=True, blank=True)
     paid_on = models.DateField(null=True, blank=True)

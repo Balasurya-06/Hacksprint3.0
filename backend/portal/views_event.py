@@ -90,6 +90,7 @@ def stay_list(request):
             "team_name": c.member.team.name,
             "dates": c.nights,
             "room": c.stay_room,
+            "arrival": c.stay_arrival,
             "status": c.status,
         }
         for c in claims

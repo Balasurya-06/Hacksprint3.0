@@ -376,3 +376,59 @@ body:has(.ops-app) .site-main { min-height: 100vh; }
 .ops-stars label.is-on { color: #ffd34d; }
 .ops-stars input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .ops-stars label:has(input:focus-visible) { outline: 2px solid var(--red-hot); border-radius: 10px; }
+
+/* Accommodation: one question, big tappable answers with the total. */
+.ops-choices { display: grid; gap: 8px; }
+.ops-choice { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 10px 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: rgba(255, 255, 255, 0.025); cursor: pointer; }
+.ops-choice input { flex-shrink: 0; width: 18px; height: 18px; accent-color: var(--red); }
+.ops-choice span { flex: 1; min-width: 0; }
+.ops-choice b, .ops-choice small { display: block; }
+.ops-choice small { color: var(--text-2); font-size: 0.8rem; }
+.ops-choice em { font-style: normal; font-weight: 800; font-size: 1.1rem; }
+.ops-choice.is-on { border-color: var(--red); background: rgba(229, 25, 31, 0.12); }
+.ops-choice:focus-within { outline: 2px solid var(--red-hot); outline-offset: 2px; }
+
+/* Numbered parts of a page: "1 Pay", "2 Submit". */
+.ops-part { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; }
+.ops-part i { display: grid; flex-shrink: 0; width: 32px; height: 32px; place-items: center; border-radius: 50%; background: var(--red); color: #fff; font-family: var(--font-mono); font-size: 0.95rem; font-style: normal; font-weight: 800; }
+.ops-legend { margin: 8px 0 -4px; font-size: 1rem; font-weight: 700; }
+
+/* Participant overview: three facts, each opens its page. */
+.ops-facts { display: grid; gap: 12px; margin-bottom: 18px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.ops-fact { padding: 18px; border: 1px solid var(--line-strong); border-radius: 14px; background: rgba(255, 255, 255, 0.03); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ops-fact:hover { border-color: rgba(229, 25, 31, 0.6); }
+.ops-fact small, .ops-fact b, .ops-fact span { display: block; }
+.ops-fact small { color: var(--text-2); font-size: 0.85rem; }
+.ops-fact b { margin: 6px 0 4px; font-size: 1.2rem; line-height: 1.3; }
+.ops-fact span { color: var(--text-2); font-size: 0.85rem; }
+.ops-fact.is-good b { color: #4ade80; }
+.ops-fact.is-warn b { color: #ffd34d; }
+.ops-fact.is-bad b { color: #ff7a70; }
+
+/* One payment = one card (organiser). */
+.ops-pays { display: grid; gap: 14px; }
+.ops-pay { padding: 18px 20px; border: 1px solid var(--line-strong); border-radius: 16px; background: rgba(255, 255, 255, 0.03); }
+.ops-pay-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.ops-pay-top h3 { margin: 0; font-size: 1.15rem; font-weight: 700; }
+.ops-pay-top p { margin: 2px 0 0; color: var(--text-2); font-size: 0.88rem; }
+.ops-pay-sum { display: flex; align-items: center; gap: 14px; }
+.ops-pay-sum strong { font-size: 1.5rem; }
+.ops-pay-facts { display: grid; gap: 16px; margin: 16px 0; padding: 16px 0; border: solid var(--line); border-width: 1px 0; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.ops-pay-facts dt { margin-bottom: 4px; color: var(--text-2); font-size: 0.82rem; }
+.ops-pay-facts dd { margin: 0; font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
+.ops-pay-facts dd small { display: block; color: var(--text-2); font-size: 0.85rem; }
+.ops-pay-facts .ok { color: #4ade80; }
+.ops-pay-facts .warn { color: #ffd34d; }
+.ops-pay-facts .bad { color: #ff7a70; }
+.ops-pay-foot { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ops-pay-foot details { flex: 1 1 240px; }
+.ops-pay-foot summary { width: max-content; padding: 6px 0; cursor: pointer; }
+.ops-pay-foot .ops-kv { margin-top: 8px; }
+.ops-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.ops-filter button { min-height: 42px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-size: 0.92rem; font-weight: 600; cursor: pointer; }
+.ops-filter button.is-active { border-color: var(--red); background: var(--red); color: #fff; }
+@media (max-width: 760px) {
+  .ops-pay { padding: 16px; }
+  .ops-pay-foot .ops-actions { width: 100%; }
+  .ops-pay-foot .ops-actions .ops-btn { flex: 1 1 auto; }
+}

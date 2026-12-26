@@ -68,6 +68,7 @@ export type PaymentRow = Submission & {
   purpose: "entry" | "stay";
   stay_dates: string[];
   stay_room: string;
+  stay_arrival: string;
   payer: Partial<Record<"payer_name" | "college" | "department" | "team_name" | "email" | "phone" | "phone2", string>>;
   member: { id: number; name: string; email: string; phone: string; is_leader: boolean };
   team: { id: number; code: string; name: string };

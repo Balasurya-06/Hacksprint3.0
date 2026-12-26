@@ -26,6 +26,7 @@ PAYER = {
     "email": "payer@example.com",
     "phone": "9000012345",
     "phone2": "",
+    "paid_on": "2026-12-26",
 }
 SECRET = "test-proxy-secret-0123456789-abcdefghijklmnop"
 H = {"HTTP_X_HS_PROXY_SECRET": SECRET}
@@ -214,7 +215,7 @@ class StayPaymentTests(Base):
     BOTH = ["2027-02-04", "2027-02-06"]
 
     def pay(self, client, txn, **extra):
-        return self.post(client, "/api/me/payment", {**PAYER, "transaction_id": txn, **extra})
+        return self.post(client, "/api/me/payment", {**PAYER, "transaction_id": txn, "stay_arrival": "18:30", **extra})
 
     def upload(self, admin, *rows):
         text = "Payment ID,Amount,Status\n" + "\n".join(f"{t},{a},captured" for t, a in rows)
@@ -264,6 +265,27 @@ class StayPaymentTests(Base):
         self.assertEqual(self.post(admin, f"/api/admin/payments/{row['id']}/verify", {"only_nights": []}).status_code, 200)
         sub = PaymentSubmission.objects.get()
         self.assertEqual((sub.stay_dates, sub.stay_room, sub.amount_inr), ("", "", 500))
+
+    def test_arrival_time_only_for_4_february(self):
+        arun, bala = self.login_member("arun@example.com"), self.login_member("bala@example.com")
+        for bad in ("", "25:00", "6 PM", None):
+            self.assertEqual(self.pay(arun, "pay_TIME12345678", stay_dates=self.BOTH, stay_room="men", stay_arrival=bad).status_code, 400, bad)
+        self.pay(arun, "pay_TIME12345678", stay_dates=self.BOTH, stay_room="men")
+        r = self.pay(bala, "pay_LATE12345678", stay_dates=["2027-02-06"], stay_room="men", stay_arrival="")
+        self.assertEqual(r.status_code, 200, r.content)
+        admin = self.login_staff()
+        self.assertEqual({p["name"]: p["arrival"] for p in admin.get("/api/admin/stay").json()["people"]}, {"Arun Kumar": "18:30", "Bala": ""})
+        sub = PaymentSubmission.objects.get(member=self.lead)
+        self.post(admin, f"/api/admin/payments/{sub.id}/verify", {"only_nights": ["2027-02-06"]})
+        sub.refresh_from_db()
+        self.assertEqual(sub.stay_arrival, "")
+
+    def test_payment_date(self):
+        arun = self.login_member("arun@example.com")
+        tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
+        for bad in ("", None, "soon", "2026-12-25", tomorrow):
+            self.assertEqual(self.pay(arun, "pay_DATE12345678", paid_on=bad).status_code, 400, bad)
+        self.assertEqual(self.pay(arun, "pay_DATE12345678", paid_on=timezone.localdate().isoformat()).status_code, 200)
 
     def test_same_details_as_the_college_form(self):
         arun, admin = self.login_member("arun@example.com"), self.login_staff()

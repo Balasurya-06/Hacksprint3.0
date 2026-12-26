@@ -2,6 +2,7 @@
 
 import hmac
 import logging
+import re
 
 from django.conf import settings
 from django.core.mail import EmailMessage, get_connection
@@ -44,17 +45,20 @@ def nights_text(nights) -> str:
     return " and ".join(STAY_LABELS.get(n, n) for n in nights)
 
 
-def clean_stay(data: dict) -> tuple[list[str], str]:
-    """The nights and room (men's / women's) someone is paying for. No nights = no accommodation."""
+def clean_stay(data: dict, *, need_arrival: bool = True) -> tuple[list[str], str, str]:
+    """The nights, room (men's / women's) and arrival time on 4 February. No nights = no accommodation."""
     nights = data.get("stay_dates") or []
     if not isinstance(nights, list) or any(n not in (STAY_BEFORE, STAY_AFTER) for n in nights):
         raise ApiError("Accommodation is available only on the nights of 4 and 6 February.")
     if not nights:
-        return [], ""
+        return [], "", ""
     room = data.get("stay_room")
     if room not in ("men", "women"):
         raise ApiError("Choose men's or women's accommodation.")
-    return sorted(set(nights)), room
+    arrival = str(data.get("stay_arrival") or "") if STAY_BEFORE in nights else ""
+    if (arrival or (need_arrival and STAY_BEFORE in nights)) and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", arrival):
+        raise ApiError("Enter the time you will reach the college on 4 February.")
+    return sorted(set(nights)), room, arrival
 
 
 def submission_dict(s: PaymentSubmission | None) -> dict | None:
@@ -67,6 +71,7 @@ def submission_dict(s: PaymentSubmission | None) -> dict | None:
         "purpose": s.purpose,
         "stay_dates": s.nights,
         "stay_room": s.stay_room,
+        "stay_arrival": s.stay_arrival,
         "payer": s.payer_details or {},
         "paid_on": s.paid_on.isoformat() if s.paid_on else None,
         "status": s.status,
@@ -164,7 +169,7 @@ def create_claim(member: Member, txn: str, purpose: str, nights: list[str], room
     return sub
 
 
-def submit_payment(member: Member, txn: str, paid_on, payer: dict, purpose: str = "entry", nights=(), room: str = "") -> PaymentSubmission:
+def submit_payment(member: Member, txn: str, paid_on, payer: dict, purpose: str = "entry", nights=(), room: str = "", arrival: str = "") -> PaymentSubmission:
     cfg = SiteConfig.load()
     if member.team.status != Team.Status.SHORTLISTED:
         raise ApiError("Payments are open only for shortlisted teams.", 403)
@@ -173,7 +178,7 @@ def submit_payment(member: Member, txn: str, paid_on, payer: dict, purpose: str 
     try:
         with transaction.atomic():
             locked = Member.objects.select_for_update().get(pk=member.pk)
-            sub = create_claim(locked, txn, purpose, list(nights), room, paid_on=paid_on, payer_details=payer)
+            sub = create_claim(locked, txn, purpose, list(nights), room, stay_arrival=arrival, paid_on=paid_on, payer_details=payer)
     except IntegrityError:
         raise ApiError("This transaction ID has already been submitted. Each member must pay separately with their own transaction.", 409)
     return sub
@@ -198,6 +203,8 @@ def verify_submission(sub_id: int, staff_user, note: str = "", only_nights: list
             sub.stay_dates = ",".join(n for n in sub.nights if n in only_nights)
             if not only_nights:
                 sub.stay_room = ""
+            if STAY_BEFORE not in only_nights:
+                sub.stay_arrival = ""
             note = note or f"Not paid, so not approved: night of {nights_text(dropped)}"
         sub.status = PaymentSubmission.Status.VERIFIED
         sub.reviewed_by = staff_user

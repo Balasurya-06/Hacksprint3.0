@@ -1,7 +1,8 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import StayPicker, { type StayRoom } from "@/components/ops/StayPicker";
+import StayPicker, { NO_CHOICE, stayBody, type StayChoice } from "@/components/ops/StayPicker";
+import { FINALE_FEE_INR } from "@/lib/fee";
 import { api, errorText, formatDate } from "@/lib/api";
 import { Modal, Notice, PayBadge, TeamBadge, type AdminMember, type AdminTeam, type Can, type TeamStatus } from "./shared";
 
@@ -254,7 +255,7 @@ export default function TeamsTab({ can }: { can: Can }) {
           }}
         />
       )}
-      {modal?.kind === "record" && <RecordModal member={modal.member} purpose={modal.purpose} onClose={() => setModal(null)} onSaved={(t) => { setModal(null); replaceTeam(t); setMsg("Payment recorded and verified. They've been emailed."); }} />}
+      {modal?.kind === "record" && <RecordModal member={modal.member} purpose={modal.purpose} fee={FINALE_FEE_INR} onClose={() => setModal(null)} onSaved={(t) => { setModal(null); replaceTeam(t); setMsg("Payment recorded and verified. They've been emailed."); }} />}
     </>
   );
 }
@@ -416,12 +417,11 @@ function MemberModal({ team, member, onClose, onSaved }: { team: AdminTeam; memb
   );
 }
 
-function RecordModal({ member, purpose, onClose, onSaved }: { member: AdminMember; purpose: "entry" | "stay"; onClose: () => void; onSaved: (t: AdminTeam) => void }) {
+function RecordModal({ member, purpose, fee, onClose, onSaved }: { member: AdminMember; purpose: "entry" | "stay"; fee: number; onClose: () => void; onSaved: (t: AdminTeam) => void }) {
   const [txn, setTxn] = useState("");
   const [note, setNote] = useState("");
-  const [nights, setNights] = useState<string[]>([]);
-  const [room, setRoom] = useState<StayRoom>("");
-  const ready = nights.length ? room !== "" : purpose === "entry";
+  const [stay, setStay] = useState<StayChoice>(NO_CHOICE);
+  const ready = stay.dates !== null && (!stay.dates.length || stay.room !== "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submit = async (e: FormEvent) => {
@@ -430,7 +430,7 @@ function RecordModal({ member, purpose, onClose, onSaved }: { member: AdminMembe
     setBusy(true);
     setError("");
     try {
-      onSaved((await api<{ team: AdminTeam }>(`admin/members/${member.id}/record-payment`, { body: { transaction_id: txn, note, purpose, stay_dates: nights, stay_room: room } })).team);
+      onSaved((await api<{ team: AdminTeam }>(`admin/members/${member.id}/record-payment`, { body: { transaction_id: txn, note, purpose, ...stayBody(stay) } })).team);
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
@@ -440,8 +440,8 @@ function RecordModal({ member, purpose, onClose, onSaved }: { member: AdminMembe
     <Modal title={`Record ${purpose === "entry" ? "payment" : "accommodation"} for ${member.name}`} onClose={onClose}>
       <form className="ops-form" onSubmit={submit}>
         <p className="ops-muted">Use this when a participant paid but can&apos;t submit the ID themselves. It will be verified straight away and they&apos;ll be emailed.</p>
-        <p className="ops-small">{purpose === "entry" ? "Did they also pay for accommodation? Tick only the nights they paid for." : "Tick the nights they paid for."}</p>
-        <StayPicker dates={nights} room={room} onChange={(d, r) => { setNights(d); setRoom(r); }} />
+        <p className="ops-small">{purpose === "entry" ? "Did they also pay for accommodation?" : "Which night did they pay for?"}</p>
+        <StayPicker arrivalOptional value={stay} onChange={setStay} fee={purpose === "entry" ? fee : 0} />
         <label className="ops-field"><span>Transaction / Payment ID</span><input className="ops-input ops-mono" required maxLength={60} value={txn} onChange={(e) => setTxn(e.target.value)} /></label>
         <label className="ops-field"><span>Note (internal)</span><input className="ops-input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Sent receipt on WhatsApp" /></label>
         {error && <div className="ops-alert ops-alert--error">{error}</div>}
