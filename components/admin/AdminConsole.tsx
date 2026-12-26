@@ -11,6 +11,7 @@ const loading = () => <div className="ops-spinner" aria-label="Loading" />;
 const OverviewTab = dynamic(() => import("./OverviewTab"), { loading });
 const PaymentsTab = dynamic(() => import("./PaymentsTab"), { loading });
 const TeamsTab = dynamic(() => import("./TeamsTab"), { loading });
+const ChangesTab = dynamic(() => import("./ChangesTab"), { loading });
 const ReceiptsTab = dynamic(() => import("./ReceiptsTab"), { loading });
 const MedicalTab = dynamic(() => import("./MedicalTab"), { loading });
 const CheckinTab = dynamic(() => import("./CheckinTab"), { loading });
@@ -22,7 +23,7 @@ const MealsTab = dynamic(() => import("./MealsTab"), { loading });
 const FeedbackTab = dynamic(() => import("./FeedbackTab"), { loading });
 const ResultReveal = dynamic(() => import("@/components/ResultReveal"), { loading });
 
-type TabId = "overview" | "preview" | "payments" | "teams" | "receipts" | "medical" | "stay" | "checkin" | "meals" | "feedback" | "staff" | "settings" | "audit";
+type TabId = "overview" | "preview" | "payments" | "teams" | "changes" | "receipts" | "medical" | "stay" | "checkin" | "meals" | "feedback" | "staff" | "settings" | "audit";
 
 /* perm: null = admins only. */
 const TABS: { id: TabId; label: string; title: string; hint: string; icon: string; perm: string | null; group: string }[] = [
@@ -31,6 +32,7 @@ const TABS: { id: TabId; label: string; title: string; hint: string; icon: strin
   { id: "payments", label: "Verify payments", title: "Verify payments", hint: "Match transaction IDs with the college's records", icon: "check", perm: "payments", group: "Payments" },
   { id: "receipts", label: "College payment list", title: "College payment list", hint: "Upload the accounts office's payment report", icon: "file", perm: "receipts", group: "Payments" },
   { id: "teams", label: "Teams & members", title: "Teams & members", hint: "Shortlist, members, contacts and passes", icon: "users", perm: "teams_view", group: "Participants" },
+  { id: "changes", label: "Member changes", title: "Member changes", hint: "Edits and removals team leads asked for. Nothing changes until you approve.", icon: "id", perm: null, group: "Participants" },
   { id: "medical", label: "Medical & needs", title: "Medical & special needs", hint: "What participants asked you to know", icon: "heart", perm: "medical", group: "Participants" },
   { id: "stay", label: "Accommodation", title: "Accommodation", hint: "Who is staying each night, and when they reach", icon: "home", perm: "stay", group: "Participants" },
   { id: "checkin", label: "Gate check-in", title: "Gate check-in", hint: "Scan entry passes at the venue", icon: "scan", perm: "checkin", group: "Event day" },
@@ -155,6 +157,7 @@ export default function AdminConsole() {
           {active?.id === "payments" && <PaymentsTab can={can} />}
           {active?.id === "receipts" && <ReceiptsTab />}
           {active?.id === "teams" && <TeamsTab can={can} />}
+          {active?.id === "changes" && <ChangesTab />}
           {active?.id === "medical" && <MedicalTab />}
           {active?.id === "checkin" && <CheckinTab isAdmin={me.role === "admin"} />}
           {active?.id === "stay" && <StayTab />}

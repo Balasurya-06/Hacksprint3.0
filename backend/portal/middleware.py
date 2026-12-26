@@ -3,6 +3,8 @@ import hmac
 from django.conf import settings
 from django.http import JsonResponse
 
+from .mailer import queued_in_request
+
 
 class ProxyGateMiddleware:
     """Only the website's server may talk to /api.
@@ -30,13 +32,16 @@ class ProxyGateMiddleware:
 
 
 class NoStoreApiMiddleware:
-    """API answers carry personal data: never let a browser or CDN cache them."""
+    """API answers carry personal data: never let a browser or CDN cache them. Also passes on "an email is waiting"."""
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
+        queued_in_request.flag = False
         response = self.get_response(request)
+        if queued_in_request.flag:
+            response["X-HS-Mail-Queued"] = "1"  # the website starts the mail worker, and hides this from the browser
         if request.path.startswith("/api/"):
             response["Cache-Control"] = "no-store, private"
             response["X-Robots-Tag"] = "noindex, nofollow"

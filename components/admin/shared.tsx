@@ -29,6 +29,8 @@ export type AdminMember = {
   is_leader: boolean;
   payment_status: PayStatus;
   submission: Submission | null;
+  /* Verified their email and chose a password. */
+  account_ready: boolean;
   invited_at: string | null;
   last_login_at: string | null;
   pass_code: string | null;
@@ -61,6 +63,8 @@ export type Match = {
   paid_at?: string;
   email_match?: boolean;
   phone_match?: boolean;
+  /* Matches only what they typed with the claim, which proves nothing by itself. */
+  typed_match?: boolean;
   exact?: boolean;
 };
 

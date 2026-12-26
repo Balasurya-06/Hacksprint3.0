@@ -45,7 +45,7 @@ export default function ResultsBoard() {
             <h2 className="ops-h2">Shortlisted? Here&apos;s what to do</h2>
             <ol className="ops-steps" style={{ marginTop: 12 }}>
               <li>
-                Open the <Link className="ops-link" href="/portal">participant portal</Link> and log in with the email you registered with and the participant password from your invitation email.
+                Open the <Link className="ops-link" href="/portal">participant portal</Link> and choose &quot;First time here?&quot; to verify the email you registered with and set your own password.
               </li>
               <li>Pay your entry fee of ₹{data.config.fee_inr} through the college&apos;s official Razorpay link in the portal. Don&apos;t pay through any other link.</li>
               <li>Submit the same details and your payment ID in the portal.</li>

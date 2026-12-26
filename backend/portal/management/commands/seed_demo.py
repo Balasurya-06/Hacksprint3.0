@@ -32,4 +32,5 @@ class Command(BaseCommand):
             team = Team.objects.create(code=Team.next_code(), name=name, status=status, track="Open Innovation")
             for i, (n, e, p) in enumerate(members):
                 Member.objects.create(team=team, name=n, email=e, phone=p, college="KAHE", is_leader=i == 0)
+        self.stdout.write("Participants: open /portal → First time here? The 6-digit code is printed by the backend (no email is sent locally).")
         self.stdout.write(self.style.SUCCESS("Demo data ready. Organiser: admin / local-admin-pass-123 · Volunteer: gate / local-gate-pass-123"))

@@ -17,7 +17,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 
-from .models import STAFF_PERMISSIONS, AuditLog, CollegeReceipt, EntryPass, Member, PaymentSubmission, SiteConfig, StaffProfile, Team
+from . import mailer
+from .models import STAFF_PERMISSIONS, AuditLog, CollegeReceipt, EntryPass, Member, MemberChange, PaymentSubmission, SiteConfig, StaffProfile, Team
 from .security import (
     ApiError,
     api_view,
@@ -37,6 +38,8 @@ from .security import (
     staff_role,
 )
 from .services import (
+    apply_member_edit,
+    change_dict,
     check_admin_password,
     clean_stay,
     config_public,
@@ -46,6 +49,7 @@ from .services import (
     receipt_match,
     reject_submission,
     reopen_submission,
+    review_change,
     send_invites,
     submission_dict,
     verify_submission,
@@ -193,9 +197,11 @@ def stats(request):
                 "rejected": by_status.get(Member.PayStatus.REJECTED, 0),
                 "invited": active.filter(invited_at__isnull=False).count(),
                 "logged_in": active.filter(last_login_at__isnull=False).count(),
+                "account_ready": active.filter(email_verified_at__isnull=False).exclude(password_hash="").count(),
             },
             "collected_inr": verified * cfg.fee_inr,  # entry fees only, to compare with expected_inr
             "expected_inr": active.count() * cfg.fee_inr,
+            "changes_waiting": MemberChange.objects.filter(status=MemberChange.Status.PENDING).count(),
             "receipts": CollegeReceipt.objects.count(),
             "checked_in": EntryPass.objects.filter(checked_in_at__isnull=False).count(),
             "passes": EntryPass.objects.count(),
@@ -220,6 +226,7 @@ def _team_dict(team: Team, show_medical: bool = False) -> dict:
                 "is_leader": m.is_leader,
                 "payment_status": m.payment_status,
                 "submission": submission_dict(latest),
+                "account_ready": m.account_ready,
                 "invited_at": iso(m.invited_at),
                 "last_login_at": iso(m.last_login_at),
                 "pass_code": pass_.code if pass_ else None,
@@ -362,25 +369,19 @@ def member_detail(request, member_id: int):
             if m.is_leader and m.team.members.count() > 1:
                 raise ApiError("Make someone else the team lead before removing this member.", 409)
             email = m.email
+            m.changes.filter(status=MemberChange.Status.PENDING).update(
+                status=MemberChange.Status.CANCELLED, reviewed_at=timezone.now(), review_note="Removed by the organisers"
+            )
             m.delete()
             audit(request, "member_deleted", email)
             return JsonResponse({"team": _team_dict(_team_by_id(team_id))})
         data = read_json(request)
         fields = _member_input(data)
         before = {"name": m.name, "email": m.email, "phone": m.phone}
-        if fields["email"] != m.email:
-            m.session_version += 1
-            m.invited_at = None
-        for k, v in fields.items():
-            setattr(m, k, v)
         if data.get("make_leader") is True and not m.is_leader:
             Member.objects.filter(team_id=team_id, is_leader=True).update(is_leader=False)
             m.is_leader = True
-        try:
-            with transaction.atomic():
-                m.save()
-        except IntegrityError:
-            raise ApiError("That email is already registered to another participant.", 409)
+        apply_member_edit(m, fields)
     audit(request, "member_updated", m.email, before=before)
     return JsonResponse({"team": _team_dict(_team_by_id(team_id))})
 
@@ -534,12 +535,53 @@ def send_invite_emails(request):
         qs = qs.filter(pk=member_id)
     else:
         raise ApiError("Unknown scope.")
-    # Small batches keep each request well under the hosting timeout; the dashboard repeats until done.
-    batch = list(qs.order_by("team__code", "id")[:40])
-    sent, failed = send_invites(batch)
-    remaining = qs.filter(invited_at__isnull=True).count() if scope == "uninvited" else 0
-    audit(request, "invites_sent", scope, sent=sent, failed=failed)
-    return JsonResponse({"sent": sent, "failed": failed, "remaining": remaining})
+    queued = send_invites(list(qs.order_by("team__code", "id")))  # only saved here; the mail worker sends them
+    audit(request, "invites_queued", scope, queued=queued)
+    return JsonResponse({"queued": queued})
+
+
+@api_view(["GET", "POST"])
+@staff_required("emails")
+def mail_status(request):
+    """What the mail queue is doing. POST: try the failed emails again."""
+    if request.method == "POST":
+        audit(request, "failed_emails_retried", "", emails=mailer.retry_failed())
+    return JsonResponse(mailer.summary())
+
+
+# ── Member changes asked for by team leads (admins only) ───────────────
+@api_view(["GET"])
+@staff_required(None)
+def member_changes(request):
+    rows = MemberChange.objects.select_related("team", "member", "requested_by", "reviewed_by")
+    waiting = list(rows.filter(status=MemberChange.Status.PENDING).order_by("created_at"))
+    decided = list(rows.exclude(status=MemberChange.Status.PENDING).order_by("-reviewed_at")[:100])
+    return JsonResponse(
+        {
+            "changes": [
+                {
+                    **change_dict(c),
+                    "team": {"id": c.team.id, "code": c.team.code, "name": c.team.name},
+                    "payment_status": c.member.payment_status if c.member else None,
+                    "requested_by": c.requested_by.name if c.requested_by else None,
+                    "reviewed_by": c.reviewed_by.get_username() if c.reviewed_by else None,
+                }
+                for c in waiting + decided
+            ]
+        }
+    )
+
+
+@api_view(["POST"])
+@staff_required(None)
+def member_change_action(request, change_id: int, action: str):
+    if action not in ("approve", "reject"):
+        raise ApiError("Unknown action.", 404)
+    approve = action == "approve"
+    note = clean_text(read_json(request).get("note"), "Reason", max_len=300, min_len=0 if approve else 3, required=not approve)
+    c = review_change(change_id, approve, request.user, note)
+    audit(request, f"member_change_{c.status}", c.before.get("email", ""), team=c.team.code, kind=c.kind, before=c.before, after=c.after, note=note)
+    return JsonResponse({"ok": True, "status": c.status})
 
 
 # ── Payments queue ─────────────────────────────────────────────────────
@@ -600,14 +642,14 @@ def payment_action(request, sub_id: int, action: str):
 @api_view(["POST"])
 @staff_required("payments")
 def verify_exact_matches(request):
-    """Verify every pending claim whose ID is on the college list with the right amount and a success status."""
+    """Verify every pending claim whose ID is on the college list with the right amount, a success status and the member's own email."""
     if read_json(request).get("confirm") is not True:
         raise ApiError("Confirmation missing.")
     pending = list(PaymentSubmission.objects.select_related("member").filter(status=PaymentSubmission.Status.PENDING))
     receipts = {r.payment_id: r for r in CollegeReceipt.objects.filter(payment_id__in=[s.transaction_id for s in pending])}
     matches = [s for s in pending if receipt_match(s, receipts.get(s.transaction_id)).get("exact")]
     done, skipped = 0, 0
-    # Each verification emails the member, so work in batches of 20; the dashboard repeats until done.
+    # In batches of 20 so one request never runs into the hosting timeout; the dashboard repeats until done.
     for s in matches[:20]:
         try:
             verify_submission(s.id, request.user, "Bulk: exact match with college list")
