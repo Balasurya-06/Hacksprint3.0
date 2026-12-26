@@ -110,7 +110,7 @@ export default function SettingsTab() {
           <h2 className="ops-h2">College payment link</h2>
           {text("payment_link", "Payment page URL (https)", { type: "url", required: true })}
           <p className="ops-small">
-            Participants see exactly this address as the only official link, for both the entry fee and accommodation. They open it, fill in their details and pay there, then submit the same details and their payment ID.
+            Participants see exactly this address, and a QR code of it, as the only official link, for both the entry fee and accommodation. They open it, fill in their details and pay there, then submit the same details and their payment ID.
           </p>
           {cfg.payment_link && (
             <a className="ops-btn ops-btn--sm" href={cfg.payment_link} target="_blank" rel="noopener noreferrer">
