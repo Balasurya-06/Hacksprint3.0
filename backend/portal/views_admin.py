@@ -17,6 +17,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 
+from . import mailer
 from .models import STAFF_PERMISSIONS, AuditLog, CollegeReceipt, EntryPass, Member, PaymentSubmission, SiteConfig, StaffProfile, Team
 from .security import (
     ApiError,
@@ -534,12 +535,18 @@ def send_invite_emails(request):
         qs = qs.filter(pk=member_id)
     else:
         raise ApiError("Unknown scope.")
-    # Small batches keep each request well under the hosting timeout; the dashboard repeats until done.
-    batch = list(qs.order_by("team__code", "id")[:40])
-    sent, failed = send_invites(batch)
-    remaining = qs.filter(invited_at__isnull=True).count() if scope == "uninvited" else 0
-    audit(request, "invites_sent", scope, sent=sent, failed=failed)
-    return JsonResponse({"sent": sent, "failed": failed, "remaining": remaining})
+    queued = send_invites(list(qs.order_by("team__code", "id")))  # only saved here; the mail worker sends them
+    audit(request, "invites_queued", scope, queued=queued)
+    return JsonResponse({"queued": queued})
+
+
+@api_view(["GET", "POST"])
+@staff_required("emails")
+def mail_status(request):
+    """What the mail queue is doing. POST: try the failed emails again."""
+    if request.method == "POST":
+        audit(request, "failed_emails_retried", "", emails=mailer.retry_failed())
+    return JsonResponse(mailer.summary())
 
 
 # ── Payments queue ─────────────────────────────────────────────────────
@@ -607,7 +614,7 @@ def verify_exact_matches(request):
     receipts = {r.payment_id: r for r in CollegeReceipt.objects.filter(payment_id__in=[s.transaction_id for s in pending])}
     matches = [s for s in pending if receipt_match(s, receipts.get(s.transaction_id)).get("exact")]
     done, skipped = 0, 0
-    # Each verification emails the member, so work in batches of 20; the dashboard repeats until done.
+    # In batches of 20 so one request never runs into the hosting timeout; the dashboard repeats until done.
     for s in matches[:20]:
         try:
             verify_submission(s.id, request.user, "Bulk: exact match with college list")

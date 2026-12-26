@@ -1,6 +1,10 @@
-from django.http import JsonResponse
-from django.views.decorators.csrf import ensure_csrf_cookie
+import hmac
 
+from django.conf import settings
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
+
+from . import mailer
 from .models import SiteConfig
 from .security import api_view
 from .services import results_payload
@@ -41,3 +45,13 @@ def session_init(request):
 @api_view(["GET"])
 def results(request):
     return JsonResponse(results_payload(SiteConfig.load()))
+
+
+@csrf_exempt  # called by the website's server, which has no cookies
+@api_view(["POST"])
+def mail_worker(request):
+    """Send queued emails for a few seconds. The website adds X-HS-Worker only to its own calls, never to a visitor's."""
+    secret = (settings.PROXY_SHARED_SECRET or "").encode()
+    if secret and not hmac.compare_digest(request.META.get("HTTP_X_HS_WORKER", "").encode(), secret):
+        return JsonResponse({"error": "Not found."}, status=404)
+    return JsonResponse(mailer.run())

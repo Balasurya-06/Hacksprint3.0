@@ -1,4 +1,8 @@
 import type { NextRequest } from "next/server";
+import { startMailWorker } from "@/lib/mailWorker";
+
+/* Room for the mail worker, which runs after the answer was sent. */
+export const maxDuration = 60;
 
 /* ──────────────────────────────────────────────────────────────
    Same-origin gateway to the Django backend.
@@ -22,6 +26,8 @@ const DROP_RESPONSE_HEADERS = new Set([
   "keep-alive",
   "set-cookie",
   "server",
+  // Only for us. In the browser it would tell whether an email address is registered.
+  "x-hs-mail-queued",
 ]);
 const SAFE_SEGMENT = /^[A-Za-z0-9_.-]{1,64}$/;
 
@@ -34,7 +40,7 @@ async function forward(req: NextRequest, ctx: { params: Promise<{ path: string[]
     return fail(503, "The payment portal isn't configured yet.");
   }
   const { path } = await ctx.params;
-  if (!path?.length || path.length > 8 || path.some((s) => !SAFE_SEGMENT.test(s) || s === "." || s === "..")) {
+  if (!path?.length || path.length > 8 || path.some((s) => !SAFE_SEGMENT.test(s) || s === "." || s === "..") || path[0] === "internal") {
     return fail(404, "Not found.");
   }
 
@@ -69,6 +75,8 @@ async function forward(req: NextRequest, ctx: { params: Promise<{ path: string[]
   } catch {
     return fail(502, "Our server is busy right now. Please try again in a moment.");
   }
+
+  startMailWorker(upstream.headers.has("x-hs-mail-queued"));
 
   const out = new Headers();
   upstream.headers.forEach((value, key) => {

@@ -10,6 +10,8 @@ urlpatterns = [
     path("health", c.health),
     path("session", c.session_init),
     path("results", c.results),
+    # The website's server only (never reachable from a browser)
+    path("internal/mail", c.mail_worker),
     # Participants
     path("auth/login", p.login),
     path("auth/logout", p.logout),
@@ -40,6 +42,7 @@ urlpatterns = [
     path("admin/teams/<int:team_id>/members", a.team_add_member),
     path("admin/members/<int:member_id>", a.member_detail),
     path("admin/members/<int:member_id>/record-payment", a.member_record_payment),
+    path("admin/mail", a.mail_status),
     path("admin/invites", a.send_invite_emails),
     path("admin/payments", a.payments),
     path("admin/payments/verify-exact", a.verify_exact_matches),

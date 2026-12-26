@@ -14,6 +14,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
+from . import mailer
 from .models import CollegeReceipt, EntryPass, EventConfig, FirstRoundCertificate, Member, PaymentSubmission, SiteConfig, StaffProfile, StayRequest, Team
 
 PASSWORD = "common-test-pass"
@@ -32,7 +33,7 @@ SECRET = "test-proxy-secret-0123456789-abcdefghijklmnop"
 H = {"HTTP_X_HS_PROXY_SECRET": SECRET}
 
 
-@override_settings(PROXY_SHARED_SECRET=SECRET, HS_PARTICIPANT_PASSWORD=PASSWORD, HS_ADMIN_PASSWORD=ADMIN_PASSWORD, HS_RESULTS_REVEAL_AT=datetime(2026, 1, 1, tzinfo=dt_timezone.utc))
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"], HS_REDIS_URL=None, PROXY_SHARED_SECRET=SECRET, HS_PARTICIPANT_PASSWORD=PASSWORD, HS_ADMIN_PASSWORD=ADMIN_PASSWORD, HS_RESULTS_REVEAL_AT=datetime(2026, 1, 1, tzinfo=dt_timezone.utc))
 class Base(TestCase):
     def setUp(self):
         cache.clear()
@@ -59,6 +60,12 @@ class Base(TestCase):
         r = self.post(client, "/api/auth/login", {"email": email, "password": PASSWORD})
         self.assertEqual(r.status_code, 200, r.content)
         return client
+
+    def sent(self):
+        """Run the mail worker and return what it just sent."""
+        mail.outbox.clear()
+        mailer.run()
+        return list(mail.outbox)
 
     def login_staff(self, username="organiser", password="a-very-long-password-123"):
         client = self.c()
@@ -104,9 +111,8 @@ class LoginTests(Base):
         self.assertEqual(unknown.json(), wrong.json())
 
     def test_login_sends_no_mail(self):
-        mail.outbox.clear()
         self.login_member("arun@example.com")
-        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(self.sent(), [])
 
     def test_attempts_rate_limited(self):
         client = self.c()
@@ -149,9 +155,8 @@ class PaymentFlowTests(Base):
 
         admin = self.login_staff()
         sub = PaymentSubmission.objects.get(member=self.lead)
-        mail.outbox.clear()
         self.assertEqual(self.post(admin, f"/api/admin/payments/{sub.id}/verify").status_code, 200)
-        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual([m.to for m in self.sent()], [["arun@example.com"]])
         p = arun.get("/api/me/pass").json()
         self.assertEqual(p["team_code"], "HS3-T001")
 
@@ -256,7 +261,7 @@ class StayPaymentTests(Base):
         self.assertEqual(exact, {"pay_BOTH12345678": True, "pay_ONEN12345678": False})
         mail.outbox.clear()
         self.assertEqual(self.post(admin, "/api/admin/payments/verify-exact", {"confirm": True}).json()["verified"], 1)
-        self.assertIn("4 February and 6 February", mail.outbox[0].body)
+        self.assertIn("4 February and 6 February", self.sent()[0].body)
         people = {p["name"]: p for p in admin.get("/api/admin/stay").json()["people"]}
         self.assertEqual((people["Arun Kumar"]["dates"], people["Arun Kumar"]["status"]), (self.BOTH, "verified"))
         self.assertEqual((people["Bala"]["room"], people["Bala"]["status"]), ("women", "pending"))
@@ -273,7 +278,7 @@ class StayPaymentTests(Base):
             self.assertEqual(self.post(admin, url, {"only_nights": bad}).status_code, 400, bad)
         mail.outbox.clear()
         self.assertEqual(self.post(admin, url, {"only_nights": ["2027-02-04"]}).status_code, 200)
-        self.assertIn("night of 6 February is NOT approved", mail.outbox[0].body)
+        self.assertIn("night of 6 February is NOT approved", self.sent()[-1].body)
         sub = PaymentSubmission.objects.get()
         self.assertEqual((sub.stay_dates, sub.amount_inr, sub.status), ("2027-02-04", 850, "verified"))
         self.assertTrue(EntryPass.objects.filter(member=self.lead).exists())

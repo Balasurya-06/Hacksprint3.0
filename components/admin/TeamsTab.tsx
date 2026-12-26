@@ -90,8 +90,8 @@ export default function TeamsTab({ can }: { can: Can }) {
   const invite = (body: Record<string, unknown>, label: string) =>
     run(async () => {
       if (!window.confirm(`Send the shortlist email with login steps to ${label}?`)) return;
-      const r = await api<{ sent: number; failed: number }>("admin/invites", { body });
-      setMsg(`Email sent to ${r.sent} member(s)${r.failed ? `, ${r.failed} failed` : ""}.`);
+      const r = await api<{ queued: number }>("admin/invites", { body });
+      setMsg(r.queued ? `Email queued for ${r.queued} member(s).` : "Nobody was emailed: only shortlisted teams get this email.");
       await load();
     });
 

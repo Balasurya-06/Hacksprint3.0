@@ -92,7 +92,17 @@ Tests: `.venv/Scripts/python manage.py test portal`
 
 ### Email
 
-Invitations and pass notices are emailed, so email must work. With Gmail SMTP, `DEFAULT_FROM_EMAIL`
+Every email goes through a queue (`portal/mailer.py`). It is saved in the database together with the change it is about,
+its id goes on a Redis queue (Upstash: `KV_REST_API_URL` and `KV_REST_API_TOKEN` on the **backend** project), and a worker
+sends it. Vercel has no always-on process, so the website starts the worker right after any request that queued an email,
+about once a minute while the site is in use, and daily by cron (`/api/cron/mail`; optionally set `CRON_SECRET` on the
+website project). Failures are retried for about 18 hours. If Redis is down, the worker reads the database instead.
+**Overview → Emails** shows what is waiting, sent and failed, with a retry button.
+
+`MAIL_BULK_STOP_AT` (300): invitations pause after this many emails in 24 hours, so login codes still fit under the
+mail account's daily limit. Set 0 if your mail service has no such limit.
+
+Login codes, invitations and pass notices are emailed, so email must work. With Gmail SMTP, `DEFAULT_FROM_EMAIL`
 must use that same Gmail address; a `@hacksprint.tech` sender is blocked until the domain has SPF and DKIM. With a Gmail account, turn on
 2-step verification and create an **App Password** (never use the real password).
 **Gmail sends at most ~500 emails a day.** 80 teams ≈ 400 people × (invite + pass

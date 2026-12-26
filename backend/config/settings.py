@@ -217,6 +217,13 @@ elif DEBUG:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 else:
     raise ImproperlyConfigured("EMAIL_HOST must be set in production (invitations and pass notices are emailed).")
+# The mail queue (portal/mailer.py) runs on Upstash Redis; Vercel's integration sets these two names.
+# Without them emails still go out, straight from the database table.
+HS_REDIS_URL = env("KV_REST_API_URL")
+HS_REDIS_TOKEN = env("KV_REST_API_TOKEN")
+# Gmail stops an account at about 500 emails a day. Invitations pause once this many emails (of any kind) went out in
+# 24 hours, so login codes and pass notices can still be delivered. 0 = never pause (for a paid mail service).
+HS_MAIL_BULK_STOP_AT = env_int("MAIL_BULK_STOP_AT", 300)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "HackSprint 3.0 <no-reply@hacksprint.tech>")
 
 # The built-in Django admin is OFF by default; the organiser dashboard on the
@@ -257,6 +264,7 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": "INFO"},
     "loggers": {
         "django.request": {"handlers": ["alert"], "level": "WARNING", "propagate": True},
+        "httpx": {"level": "WARNING"},  # one line per Redis call otherwise
         "django.security": {"handlers": ["console"], "level": "WARNING", "propagate": False},
     },
 }

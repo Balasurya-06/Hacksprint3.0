@@ -1,19 +1,15 @@
 """Business rules in one place, so participant and organiser views can't drift apart."""
 
 import hmac
-import logging
 import re
 
 from django.conf import settings
-from django.core.mail import EmailMessage, get_connection
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from .models import CollegeReceipt, EntryPass, Member, PaymentSubmission, SiteConfig, Team
+from .mailer import queue_mail, queue_many
+from .models import CollegeReceipt, EntryPass, Member, OutboxEmail, PaymentSubmission, SiteConfig, Team
 from .security import ApiError
-
-log = logging.getLogger(__name__)
-
 
 # ── Serialisers ────────────────────────────────────────────────────────
 def iso(dt):
@@ -184,6 +180,7 @@ def submit_payment(member: Member, txn: str, paid_on, payer: dict, purpose: str 
     return sub
 
 
+@transaction.atomic  # the email is saved with the decision, or neither is
 def verify_submission(sub_id: int, staff_user, note: str = "", only_nights: list[str] | None = None) -> PaymentSubmission:
     """`only_nights`: approve just these of the chosen nights, when someone paid for fewer than they chose."""
     dropped = []
@@ -229,14 +226,14 @@ def verify_submission(sub_id: int, staff_user, note: str = "", only_nights: list
             "NOT approved. If you still need it, pay for it and submit that payment ID under Accommodation in the portal.\n\n"
         )
     if sub.purpose == PaymentSubmission.Purpose.STAY:
-        send_mail_safe(
+        queue_mail(
             member.email,
             "Accommodation payment verified: HackSprint 3.0",
             f"Hi {member.name},\n\nYour accommodation payment (transaction {sub.transaction_id}) has been verified.\n\n"
             f"{stay}— Team HackSprint 3.0",
         )
         return sub
-    send_mail_safe(
+    queue_mail(
         member.email,
         "Payment verified: your HackSprint 3.0 entry pass is ready",
         f"Hi {member.name},\n\nYour payment (transaction {sub.transaction_id}) for team "
@@ -248,6 +245,7 @@ def verify_submission(sub_id: int, staff_user, note: str = "", only_nights: list
     return sub
 
 
+@transaction.atomic
 def reject_submission(sub_id: int, staff_user, reason: str) -> PaymentSubmission:
     with transaction.atomic():
         sub = PaymentSubmission.objects.select_for_update().select_related("member", "member__team").filter(pk=sub_id).first()
@@ -264,7 +262,7 @@ def reject_submission(sub_id: int, staff_user, reason: str) -> PaymentSubmission
         if sub.purpose == PaymentSubmission.Purpose.ENTRY:
             member.payment_status = Member.PayStatus.REJECTED
             member.save(update_fields=["payment_status", "updated_at"])
-    send_mail_safe(
+    queue_mail(
         member.email,
         "HackSprint 3.0: we couldn't verify your payment",
         f"Hi {member.name},\n\nWe couldn't verify the transaction ID {sub.transaction_id} you submitted.\n"
@@ -348,20 +346,12 @@ def receipt_match(sub: PaymentSubmission, receipt: CollegeReceipt | None) -> dic
     }
 
 
-# ── Email ──────────────────────────────────────────────────────────────
-def send_mail_safe(to: str, subject: str, body: str) -> bool:
-    try:
-        EmailMessage(subject, body, settings.DEFAULT_FROM_EMAIL, [to]).send(fail_silently=False)
-        return True
-    except Exception:  # SMTP down, bad address, etc.
-        log.exception("Email to %s failed", to)
-        return False
-
-
-def send_invites(members) -> tuple[int, int]:
+# ── Invitations ────────────────────────────────────────────────────────
+def send_invites(members) -> int:
+    """Queue the shortlist email for these members. → how many"""
     cfg = SiteConfig.load()
     deadline = timezone.localtime(cfg.payment_deadline).strftime("%d %b %Y, %I:%M %p") if cfg.payment_deadline else "the deadline announced"
-    messages, sent_ids = [], []
+    emails = []
     for m in members:
         body = (
             f"Hi {m.name},\n\nCongratulations! Your team {m.team.name} ({m.team.code}) has been shortlisted "
@@ -382,15 +372,8 @@ def send_invites(members) -> tuple[int, int]:
             f"or number shared anywhere else.\n\n"
             f"Please complete it before {deadline}.\n\n— Team HackSprint 3.0"
         )
-        messages.append(EmailMessage(f"Shortlisted! Pay your HackSprint 3.0 final-round fee ({m.team.code})", body, settings.DEFAULT_FROM_EMAIL, [m.email]))
-        sent_ids.append(m.id)
-    if not messages:
-        return 0, 0
-    try:
-        with get_connection() as conn:
-            sent = conn.send_messages(messages) or 0
-    except Exception:
-        log.exception("Bulk invite send failed")
-        raise ApiError("The mail server refused the batch. Check the email settings and try again.", 503)
-    Member.objects.filter(id__in=sent_ids[:sent]).update(invited_at=timezone.now())
-    return sent, len(messages) - sent
+        emails.append(OutboxEmail(to=m.email, subject=f"Shortlisted! Pay your HackSprint 3.0 final-round fee ({m.team.code})", body=body, kind=OutboxEmail.Kind.BULK))
+    with transaction.atomic():
+        Member.objects.filter(id__in=[m.id for m in members]).update(invited_at=timezone.now())
+        queue_many(emails)
+    return len(emails)

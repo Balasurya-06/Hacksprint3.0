@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
+import MailCard from "./MailCard";
 import ResultsCard from "./ResultsCard";
 import { Notice, type Can } from "./shared";
 
@@ -34,17 +35,11 @@ export default function OverviewTab({ go, can }: { go: (tab: string) => void; ca
     if (!window.confirm(`Email the shortlist invitation to ${n} member(s) who haven't been emailed yet?`)) return;
     setSending(true);
     setError("");
-    let total = 0;
     try {
-      for (let round = 0; round < 30; round++) {
-        const r = await api<{ sent: number; failed: number; remaining: number }>("admin/invites", { body: { scope: "uninvited" } });
-        total += r.sent;
-        setMsg(`Sent ${total} so far…`);
-        if (r.remaining === 0 || r.sent === 0) break;
-      }
-      setMsg(`Invitations sent to ${total} member(s).`);
+      const r = await api<{ queued: number }>("admin/invites", { body: { scope: "uninvited" } });
+      setMsg(`${r.queued} invitation(s) queued. They go out in the background: you can close this page.`);
     } catch (e) {
-      setError(`${errorText(e)} (${total} sent before the error)`);
+      setError(errorText(e));
     } finally {
       setSending(false);
       load();
@@ -90,7 +85,7 @@ export default function OverviewTab({ go, can }: { go: (tab: string) => void; ca
             {can("payments") && <button className="ops-btn ops-btn--primary" onClick={() => go("payments")}>Verify payments ({s.members.pending})</button>}
             {can("emails") && (
               <button className="ops-btn" onClick={sendInvites} disabled={sending || s.members.invited >= s.members.total}>
-                {sending ? "Sending…" : "Email invitations"}
+                {sending ? "Queueing…" : "Email invitations"}
               </button>
             )}
             {can("export") && <a className="ops-btn" href="/api/admin/export/members.csv">Export CSV</a>}
@@ -108,6 +103,7 @@ export default function OverviewTab({ go, can }: { go: (tab: string) => void; ca
             <li>Verified members get their pass by email automatically.</li>
           </ol>
         </div>
+        {can("emails") && <MailCard refreshKey={s} />}
       </div>
     </>
   );
