@@ -102,14 +102,14 @@ the same `EMAIL_*` variables.
 
 ## Go-live checklist
 
-- [ ] Ask the college accounts office for a **daily payment report** (CSV/Excel) with payment ID, amount, status, email, phone.
+- [ ] Ask the college accounts office for a **daily payment report** (CSV/Excel) with payment ID, amount, status, email, phone, and the fee items chosen if possible.
 - [ ] Paste the college's Razorpay link in **Settings → Payment link** and open it once to check it. Participants see exactly this address as the only official link.
 - [ ] **Teams & members → ⬇ Excel template**. Fill one row per team (Team Name, College, Track, Team Status, Lead Name/Email/Phone, Member 2–5 Name/Email/Phone), then **Import → Check file → Import**.
 - [ ] Set **payment deadline** and an announcement, switch on **Accept payments**, then **Overview → Publish results**.
 - [ ] Add coordinators (e.g. "Payment verifier" preset = payments + receipts) under **Coordinators**.
 - [ ] Do one real ₹500 payment yourselves end to end before announcing.
 - [ ] **Overview → Email invitations**, then post the `/results` link on WhatsApp / Instagram / communities.
-- [ ] Every day: upload the college report → **Verify payments** → verify exact matches, reject what isn't there after 24 h.
+- [ ] Every day: upload the college report → **Verify payments** → verify exact matches, reject what isn't there after 24 h. The expected amount follows what each person chose: ₹500 entry, ₹850 with one night, ₹1200 with both, or ₹350 / ₹700 for accommodation added later. **Accommodation** lists who paid for which night.
 - [ ] Event day: switch on **Open gate check-in**, volunteers log in on phones at `/admin` → Gate check-in (works on iPhone and Android).
 - [ ] Take a database backup (your Postgres provider's snapshot) every evening and before the event.
 
@@ -120,7 +120,7 @@ the same `EMAIL_*` variables.
 - Organisers: Django password hashing, minimum 12-character passwords, 15-minute lockout after 6 failures, 10-hour sessions.
 - Session cookie is HttpOnly + Secure + SameSite. CSRF is checked on every change. HSTS, no-sniff and frame-deny headers are set, and `/api` answers are never cached.
 - Backend reachable only through the website (shared secret, constant-time compare). The Django admin is off unless `ENABLE_DJANGO_ADMIN=true`.
-- Database rules: a transaction ID can back only one live claim; a member has at most one; a team has one lead. Verification runs in locked transactions, so a double click or two organisers can't double-issue a pass.
+- Database rules: a transaction ID can back only one live claim; a member has at most one for the entry fee, and no accommodation night is paid for twice; a team has one lead. Verification runs in locked transactions, so a double click or two organisers can't double-issue a pass.
 - A pass is issued only by an organiser's verify action. The QR holds a random code checked on the server, so screenshots or edited images can't create entries, and each code checks in once.
 - Teammates' contact details are visible only to the team lead. `/results` shows team names only.
 - Every login, decision, edit, import and check-in is recorded in the activity log with actor and IP.

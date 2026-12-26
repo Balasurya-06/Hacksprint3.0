@@ -137,7 +137,15 @@ class PaymentSubmission(models.Model):
         VERIFIED = "verified", "Verified"
         REJECTED = "rejected", "Rejected"
 
+    class Purpose(models.TextChoices):
+        ENTRY = "entry", "Entry fee"  # with or without accommodation in the same payment
+        STAY = "stay", "Accommodation only"  # added later, after the entry fee
+
     member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="submissions")
+    purpose = models.CharField(max_length=10, choices=Purpose.choices, default=Purpose.ENTRY, db_default=Purpose.ENTRY.value)
+    # Nights this payment covers, comma-separated ("2027-02-04,2027-02-06"). Empty = no accommodation.
+    stay_dates = models.CharField(max_length=40, blank=True, default="", db_default="")
+    stay_room = models.CharField(max_length=10, blank=True, default="", db_default="", choices=[("men", "Men's"), ("women", "Women's")])
     transaction_id = models.CharField(max_length=40, db_index=True)
     amount_inr = models.PositiveIntegerField()
     paid_on = models.DateField(null=True, blank=True)
@@ -159,13 +167,18 @@ class PaymentSubmission(models.Model):
                 condition=~Q(status="rejected"),
                 name="txn_used_once",
             ),
-            # A member has at most one live claim at a time.
+            # A member has at most one live entry-fee claim. Accommodation can be a second payment;
+            # services.create_claim makes sure no night is paid for twice.
             models.UniqueConstraint(
                 fields=["member"],
-                condition=~Q(status="rejected"),
-                name="one_live_claim_per_member",
+                condition=~Q(status="rejected") & Q(purpose="entry"),
+                name="one_live_entry_claim_per_member",
             ),
         ]
+
+    @property
+    def nights(self) -> list[str]:
+        return [d for d in self.stay_dates.split(",") if d]
 
 
 class CollegeReceipt(models.Model):

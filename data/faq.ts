@@ -18,6 +18,7 @@
 
 import { OFFICIAL_CONTACTS, showPhone } from "../lib/contacts";
 import { FEE_INCLUDES, FINALE_FEE_INR } from "../lib/fee";
+import { EVENT_HALL_RULE, STAY_NIGHT_INR } from "../lib/stay";
 
 /* "+91 95970 75831 or +91 73732 50006": add numbers in lib/contacts.ts. */
 const NUMBERS = OFFICIAL_CONTACTS.map(showPhone).join(" or ");
@@ -51,12 +52,12 @@ export const faqs: QA[] = [
   },
   {
     q: "Is there a registration fee?",
-    a: `Registering and submitting your idea is completely free. Only teams shortlisted for the final round pay: ₹${FINALE_FEE_INR} per person, which includes ${FEE_INCLUDES}. Accommodation is separate.`,
+    a: `Registering and submitting your idea is completely free. Only teams shortlisted for the final round pay: ₹${FINALE_FEE_INR} per person, which includes ${FEE_INCLUDES}. Accommodation is optional and costs ₹${STAY_NIGHT_INR} per person per night. If you don't need it, pay only the entry fee.`,
     keywords: ["fee", "fees", "cost", "price", "pay", "payment", "free", "charge", "amount", "money"],
   },
   {
     q: "How do I know a payment link is real?",
-    a: `There is only one entry-fee link: our college's official Razorpay link, shown after login in the participant dashboard. Don't pay through any other link, QR code, UPI ID or number, even from a WhatsApp group. The official numbers are ${NUMBERS}. If anyone else asks you for money, tell us. The organisers are not responsible for money sent anywhere else.`,
+    a: `There is only one payment link, for both the entry fee and accommodation: our college's official Razorpay link, shown after login in the participant dashboard. Don't pay through any other link, QR code, UPI ID or number, even from a WhatsApp group. The official numbers are ${NUMBERS}. If anyone else asks you for money, tell us. The organisers are not responsible for money sent anywhere else.`,
     keywords: ["scam", "fraud", "fake", "fake link", "payment link", "razorpay", "upi", "qr code", "trust", "official number", "real", "genuine", "cheat", "safe"],
     links: [{ label: "Official contacts", href: "/contact" }],
   },
@@ -90,7 +91,7 @@ export const faqs: QA[] = [
   },
   {
     q: "Will food and accommodation be provided?",
-    a: `Yes, food is included in the ₹${FINALE_FEE_INR} final-round fee: ${FEE_INCLUDES}. Accommodation is available only for the nights of 4 and 6 February, on request at an additional cost: shortlisted teams can request it in the participant dashboard, or call or message ${NUMBERS} in advance.`,
+    a: `The ₹${FINALE_FEE_INR} final-round fee includes ${FEE_INCLUDES}. Accommodation is optional: ₹${STAY_NIGHT_INR} per person for one night or ₹${STAY_NIGHT_INR * 2} for both, only on the nights of 4 February (before the event) and 6 February (after it, leaving on the morning of 7 February). Shortlisted participants pay for it in the participant dashboard. Questions? Call or message ${NUMBERS}.`,
     keywords: ["food", "accommodation", "stay", "hostel", "room", "meals", "tea", "coffee", "snacks", "breakfast", "lunch", "dinner", "sleep", "lodging"],
   },
   {
@@ -110,7 +111,7 @@ export const chatbotOnly: QA[] = [
   /* ── The event, in depth ── */
   {
     q: "Tell me everything about HackSprint 3.0",
-    a: "HackSprint 3.0 is a 36-hour national-level student hackathon by the Department of CSE and the Metaverse Students Association at KAHE, Coimbatore. How it works: register your team of 2–5 on Devfolio (free) between Nov 8 and Dec 28, 2026 and submit your idea → finalized teams are announced on Jan 4, 2027 → the 36-hour on-campus finale runs on Feb 5–6, 2027. Pick one of 5 tracks: AgroTech, EduTech, MedTech, WildVision Tech or Open Innovation. Shortlisted teams get food and accommodation during the finale.",
+    a: "HackSprint 3.0 is a 36-hour national-level student hackathon by the Department of CSE and the Metaverse Students Association at KAHE, Coimbatore. How it works: register your team of 2–5 on Devfolio (free) between Nov 8 and Dec 28, 2026 and submit your idea → finalized teams are announced on Jan 4, 2027 → the 36-hour on-campus finale runs on Feb 5–6, 2027. Pick one of 5 tracks: AgroTech, EduTech, MedTech, WildVision Tech or Open Innovation. The final-round fee includes food and refreshments. Accommodation is optional, on the nights before and after the event.",
     keywords: ["overview", "everything", "full details", "complete details", "details", "explain", "summary", "info", "information", "what is this", "about hacksprint", "tell me about", "about the event", "hacksprint 3.0"],
     links: [
       { label: "Apply on Devfolio", href: DEVFOLIO },
@@ -136,6 +137,11 @@ export const chatbotOnly: QA[] = [
     q: "How long is the hackathon?",
     a: "The final round is a continuous 36-hour hackathon on Feb 5–6, 2027 — you build, test and present your prototype within those 36 hours.",
     keywords: ["how long", "duration", "hours", "36", "overnight", "non stop", "nonstop"],
+  },
+  {
+    q: "Can I leave the event hall or go to my room during the hackathon?",
+    a: EVENT_HALL_RULE,
+    keywords: ["leave", "go out", "outside", "event hall", "go to room", "timing", "timings", "start time", "end time", "what time", "8 am", "8 pm"],
   },
   {
     q: "How do I reach the venue?",

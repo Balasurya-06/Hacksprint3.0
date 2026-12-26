@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import StayPicker, { type StayRoom } from "@/components/ops/StayPicker";
 import { api, errorText, formatDate } from "@/lib/api";
 import { Modal, Notice, PayBadge, TeamBadge, type AdminMember, type AdminTeam, type Can, type TeamStatus } from "./shared";
 
@@ -22,7 +23,7 @@ export default function TeamsTab({ can }: { can: Can }) {
     | { kind: "editTeam"; team: AdminTeam }
     | { kind: "addMember"; team: AdminTeam }
     | { kind: "editMember"; team: AdminTeam; member: AdminMember }
-    | { kind: "record"; member: AdminMember }
+    | { kind: "record"; member: AdminMember; purpose: "entry" | "stay" }
     | { kind: "delete"; team: AdminTeam }
   >(null);
   const [msg, setMsg] = useState("");
@@ -199,7 +200,10 @@ export default function TeamsTab({ can }: { can: Can }) {
                           <div className="ops-actions">
                             {canEdit && <button className="ops-btn ops-btn--sm" onClick={() => setModal({ kind: "editMember", team: t, member: m })}>Edit</button>}
                             {can("payments") && (m.payment_status === "unpaid" || m.payment_status === "rejected") && (
-                              <button className="ops-btn ops-btn--sm" onClick={() => setModal({ kind: "record", member: m })}>Record payment</button>
+                              <button className="ops-btn ops-btn--sm" onClick={() => setModal({ kind: "record", member: m, purpose: "entry" })}>Record payment</button>
+                            )}
+                            {can("payments") && (m.payment_status === "pending" || m.payment_status === "verified") && (
+                              <button className="ops-btn ops-btn--sm" onClick={() => setModal({ kind: "record", member: m, purpose: "stay" })}>Record stay</button>
                             )}
                             {can("emails") && <button className="ops-btn ops-btn--sm" onClick={() => invite({ scope: "member", member_id: m.id }, m.name)}>Email</button>}
                             {canEdit && m.payment_status !== "verified" && (
@@ -250,7 +254,7 @@ export default function TeamsTab({ can }: { can: Can }) {
           }}
         />
       )}
-      {modal?.kind === "record" && <RecordModal member={modal.member} onClose={() => setModal(null)} onSaved={(t) => { setModal(null); replaceTeam(t); setMsg("Payment recorded and verified. Pass emailed."); }} />}
+      {modal?.kind === "record" && <RecordModal member={modal.member} purpose={modal.purpose} onClose={() => setModal(null)} onSaved={(t) => { setModal(null); replaceTeam(t); setMsg("Payment recorded and verified. They've been emailed."); }} />}
     </>
   );
 }
@@ -412,9 +416,12 @@ function MemberModal({ team, member, onClose, onSaved }: { team: AdminTeam; memb
   );
 }
 
-function RecordModal({ member, onClose, onSaved }: { member: AdminMember; onClose: () => void; onSaved: (t: AdminTeam) => void }) {
+function RecordModal({ member, purpose, onClose, onSaved }: { member: AdminMember; purpose: "entry" | "stay"; onClose: () => void; onSaved: (t: AdminTeam) => void }) {
   const [txn, setTxn] = useState("");
   const [note, setNote] = useState("");
+  const [nights, setNights] = useState<string[]>([]);
+  const [room, setRoom] = useState<StayRoom>("");
+  const ready = nights.length ? room !== "" : purpose === "entry";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submit = async (e: FormEvent) => {
@@ -423,22 +430,24 @@ function RecordModal({ member, onClose, onSaved }: { member: AdminMember; onClos
     setBusy(true);
     setError("");
     try {
-      onSaved((await api<{ team: AdminTeam }>(`admin/members/${member.id}/record-payment`, { body: { transaction_id: txn, note } })).team);
+      onSaved((await api<{ team: AdminTeam }>(`admin/members/${member.id}/record-payment`, { body: { transaction_id: txn, note, purpose, stay_dates: nights, stay_room: room } })).team);
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
     }
   };
   return (
-    <Modal title={`Record payment for ${member.name}`} onClose={onClose}>
+    <Modal title={`Record ${purpose === "entry" ? "payment" : "accommodation"} for ${member.name}`} onClose={onClose}>
       <form className="ops-form" onSubmit={submit}>
-        <p className="ops-muted">Use this when a participant paid but can&apos;t submit the ID themselves. It will be verified straight away and their pass emailed.</p>
+        <p className="ops-muted">Use this when a participant paid but can&apos;t submit the ID themselves. It will be verified straight away and they&apos;ll be emailed.</p>
+        <p className="ops-small">{purpose === "entry" ? "Did they also pay for accommodation? Tick only the nights they paid for." : "Tick the nights they paid for."}</p>
+        <StayPicker dates={nights} room={room} onChange={(d, r) => { setNights(d); setRoom(r); }} />
         <label className="ops-field"><span>Transaction / Payment ID</span><input className="ops-input ops-mono" required maxLength={60} value={txn} onChange={(e) => setTxn(e.target.value)} /></label>
         <label className="ops-field"><span>Note (internal)</span><input className="ops-input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Sent receipt on WhatsApp" /></label>
         {error && <div className="ops-alert ops-alert--error">{error}</div>}
         <div className="ops-actions" style={{ justifyContent: "flex-end" }}>
           <button type="button" className="ops-btn" onClick={onClose}>Cancel</button>
-          <button className="ops-btn ops-btn--good" disabled={busy || txn.trim().length < 6}>{busy ? "Saving…" : "Record & verify"}</button>
+          <button className="ops-btn ops-btn--good" disabled={busy || !ready || txn.trim().length < 6}>{busy ? "Saving…" : "Record & verify"}</button>
         </div>
       </form>
     </Modal>

@@ -32,6 +32,31 @@ def member_public(m: Member, *, include_contact=True) -> dict:
     return data
 
 
+# ── Accommodation: nights and price ────────────────────────────────────
+# The only nights with accommodation: before the event, and after it ends (leave on the morning of 7 Feb).
+# On the night of 5 Feb everyone is in the event hall. Keep in step with lib/stay.ts.
+STAY_BEFORE, STAY_AFTER = "2027-02-04", "2027-02-06"
+STAY_NIGHT_INR = 350  # per person per night, as on the college's Razorpay page
+STAY_LABELS = {STAY_BEFORE: "4 February", STAY_AFTER: "6 February"}
+
+
+def nights_text(nights) -> str:
+    return " and ".join(STAY_LABELS.get(n, n) for n in nights)
+
+
+def clean_stay(data: dict) -> tuple[list[str], str]:
+    """The nights and room (men's / women's) someone is paying for. No nights = no accommodation."""
+    nights = data.get("stay_dates") or []
+    if not isinstance(nights, list) or any(n not in (STAY_BEFORE, STAY_AFTER) for n in nights):
+        raise ApiError("Accommodation is available only on the nights of 4 and 6 February.")
+    if not nights:
+        return [], ""
+    room = data.get("stay_room")
+    if room not in ("men", "women"):
+        raise ApiError("Choose men's or women's accommodation.")
+    return sorted(set(nights)), room
+
+
 def submission_dict(s: PaymentSubmission | None) -> dict | None:
     if s is None:
         return None
@@ -39,6 +64,9 @@ def submission_dict(s: PaymentSubmission | None) -> dict | None:
         "id": s.id,
         "transaction_id": s.transaction_id,
         "amount_inr": s.amount_inr,
+        "purpose": s.purpose,
+        "stay_dates": s.nights,
+        "stay_room": s.stay_room,
         "paid_on": s.paid_on.isoformat() if s.paid_on else None,
         "status": s.status,
         "reject_reason": s.reject_reason,
@@ -61,7 +89,8 @@ def config_public(cfg: SiteConfig) -> dict:
 
 
 def latest_submission(member: Member) -> PaymentSubmission | None:
-    return member.submissions.order_by("-created_at").first()
+    """The member's latest entry-fee claim (accommodation-only payments are listed separately)."""
+    return member.submissions.filter(purpose=PaymentSubmission.Purpose.ENTRY).order_by("-created_at").first()
 
 
 # ── Results: every team at once ────────────────────────────────────────
@@ -97,7 +126,44 @@ def check_admin_password(password: str) -> bool:
 
 
 # ── Payments ───────────────────────────────────────────────────────────
-def submit_payment(member: Member, txn: str, paid_on, note: str) -> PaymentSubmission:
+def _check_nights_free(member: Member, nights: list[str], exclude_pk: int | None = None) -> None:
+    """Call with the member row locked."""
+    live = member.submissions.exclude(status=PaymentSubmission.Status.REJECTED).exclude(pk=exclude_pk)
+    taken = sorted({n for s in live for n in s.nights} & set(nights))
+    if taken:
+        raise ApiError(f"There is already a payment for the night of {nights_text(taken)}.", 409)
+
+
+def create_claim(member: Member, txn: str, purpose: str, nights: list[str], room: str, **extra) -> PaymentSubmission:
+    """Save a pending claim with the exact amount it should be for. Call inside a transaction, with the member row locked."""
+    Purpose = PaymentSubmission.Purpose
+    if purpose not in Purpose.values:
+        raise ApiError("Unknown payment type.")
+    paid_or_pending = member.payment_status in (Member.PayStatus.PENDING, Member.PayStatus.VERIFIED)
+    if purpose == Purpose.ENTRY and paid_or_pending:
+        raise ApiError("An entry-fee payment has already been submitted.", 409)
+    if purpose == Purpose.STAY and not paid_or_pending:
+        raise ApiError("Pay the entry fee first. You can add accommodation in the same payment.", 409)
+    if purpose == Purpose.STAY and not nights:
+        raise ApiError("Choose the night of 4 February, 6 February, or both.")
+    _check_nights_free(member, nights)
+    fee = SiteConfig.load().fee_inr if purpose == Purpose.ENTRY else 0
+    sub = PaymentSubmission.objects.create(
+        member=member,
+        transaction_id=txn,
+        purpose=purpose,
+        stay_dates=",".join(nights),
+        stay_room=room,
+        amount_inr=fee + STAY_NIGHT_INR * len(nights),
+        **extra,
+    )
+    if purpose == Purpose.ENTRY:
+        member.payment_status = Member.PayStatus.PENDING
+        member.save(update_fields=["payment_status", "updated_at"])
+    return sub
+
+
+def submit_payment(member: Member, txn: str, paid_on, note: str, purpose: str = "entry", nights=(), room: str = "") -> PaymentSubmission:
     cfg = SiteConfig.load()
     if member.team.status != Team.Status.SHORTLISTED:
         raise ApiError("Payments are open only for shortlisted teams.", 403)
@@ -106,13 +172,7 @@ def submit_payment(member: Member, txn: str, paid_on, note: str) -> PaymentSubmi
     try:
         with transaction.atomic():
             locked = Member.objects.select_for_update().get(pk=member.pk)
-            if locked.payment_status in (Member.PayStatus.PENDING, Member.PayStatus.VERIFIED):
-                raise ApiError("You have already submitted a payment.", 409)
-            sub = PaymentSubmission.objects.create(
-                member=locked, transaction_id=txn, amount_inr=cfg.fee_inr, paid_on=paid_on, payer_note=note
-            )
-            locked.payment_status = Member.PayStatus.PENDING
-            locked.save(update_fields=["payment_status", "updated_at"])
+            sub = create_claim(locked, txn, purpose, list(nights), room, paid_on=paid_on, payer_note=note)
     except IntegrityError:
         raise ApiError("This transaction ID has already been submitted. Each member must pay separately with their own transaction.", 409)
     return sub
@@ -131,14 +191,31 @@ def verify_submission(sub_id: int, staff_user, note: str = "") -> PaymentSubmiss
         sub.admin_note = note
         sub.save()
         member = Member.objects.select_for_update().get(pk=sub.member_id)
-        member.payment_status = Member.PayStatus.VERIFIED
-        member.save(update_fields=["payment_status", "updated_at"])
-        EntryPass.objects.get_or_create(member=member)
+        if sub.purpose == PaymentSubmission.Purpose.ENTRY:
+            member.payment_status = Member.PayStatus.VERIFIED
+            member.save(update_fields=["payment_status", "updated_at"])
+            EntryPass.objects.get_or_create(member=member)
+    stay = (
+        f"Accommodation paid: night of {nights_text(sub.nights)}, {sub.get_stay_room_display()} accommodation.\n"
+        "During the event (8 AM on 5 February to 8 PM on 6 February) everyone stays in the event hall. "
+        "After the night of 6 February, please leave on the morning of 7 February.\n\n"
+        if sub.nights
+        else ""
+    )
+    if sub.purpose == PaymentSubmission.Purpose.STAY:
+        send_mail_safe(
+            member.email,
+            "Accommodation payment verified: HackSprint 3.0",
+            f"Hi {member.name},\n\nYour accommodation payment (transaction {sub.transaction_id}) has been verified.\n\n"
+            f"{stay}— Team HackSprint 3.0",
+        )
+        return sub
     send_mail_safe(
         member.email,
         "Payment verified: your HackSprint 3.0 entry pass is ready",
         f"Hi {member.name},\n\nYour payment (transaction {sub.transaction_id}) for team "
         f"{member.team.name} ({member.team.code}) has been verified.\n\n"
+        f"{stay}"
         f"Your personal entry pass is ready. Log in and download it:\n{settings.SITE_URL}/portal\n\n"
         f"Bring it on your phone or printed, with your college ID card, to the final round.\n\n— Team HackSprint 3.0",
     )
@@ -158,8 +235,9 @@ def reject_submission(sub_id: int, staff_user, reason: str) -> PaymentSubmission
         sub.reviewed_at = timezone.now()
         sub.save()
         member = Member.objects.select_for_update().get(pk=sub.member_id)
-        member.payment_status = Member.PayStatus.REJECTED
-        member.save(update_fields=["payment_status", "updated_at"])
+        if sub.purpose == PaymentSubmission.Purpose.ENTRY:
+            member.payment_status = Member.PayStatus.REJECTED
+            member.save(update_fields=["payment_status", "updated_at"])
     send_mail_safe(
         member.email,
         "HackSprint 3.0: we couldn't verify your payment",
@@ -179,10 +257,12 @@ def reopen_submission(sub_id: int) -> PaymentSubmission:
         if sub.status == PaymentSubmission.Status.PENDING:
             raise ApiError("This payment is already pending.", 409)
         member = Member.objects.select_for_update().get(pk=sub.member_id)
-        latest = member.submissions.order_by("-created_at").first()
+        entry = sub.purpose == PaymentSubmission.Purpose.ENTRY
+        _check_nights_free(member, sub.nights, exclude_pk=sub.pk)
+        latest = latest_submission(member) if entry else sub
         if latest.pk != sub.pk:
             raise ApiError("The member has submitted a newer transaction ID; review that one instead.", 409)
-        pass_ = EntryPass.objects.filter(member=member).first()
+        pass_ = EntryPass.objects.filter(member=member).first() if entry else None
         if pass_ and pass_.checked_in_at:
             raise ApiError("This member has already checked in with their pass; can't undo.", 409)
         if pass_:
@@ -195,16 +275,17 @@ def reopen_submission(sub_id: int) -> PaymentSubmission:
             sub.save()
         except IntegrityError:
             raise ApiError("That transaction ID is now used by another claim.", 409)
-        member.payment_status = Member.PayStatus.PENDING
-        member.save(update_fields=["payment_status", "updated_at"])
+        if entry:
+            member.payment_status = Member.PayStatus.PENDING
+            member.save(update_fields=["payment_status", "updated_at"])
     return sub
 
 
-def receipt_match(sub: PaymentSubmission, receipt: CollegeReceipt | None, fee: int) -> dict:
+def receipt_match(sub: PaymentSubmission, receipt: CollegeReceipt | None) -> dict:
     """How well a submitted transaction ID lines up with the college's list."""
     if receipt is None:
         return {"found": False}
-    amount_ok = receipt.amount_inr is None or int(receipt.amount_inr) == fee
+    amount_ok = receipt.amount_inr is None or receipt.amount_inr == sub.amount_inr
     email_ok = bool(receipt.email) and receipt.email.strip().lower() == sub.member.email
     phone_ok = bool(receipt.phone) and receipt.phone[-10:] == sub.member.phone[-10:] if sub.member.phone else False
     return {
@@ -243,7 +324,11 @@ def send_invites(members) -> tuple[int, int]:
             f"Hi {m.name},\n\nCongratulations! Your team {m.team.name} ({m.team.code}) has been shortlisted "
             f"for the HackSprint 3.0 final round.\n\n"
             f"Every team member pays the entry fee of Rs. {cfg.fee_inr} individually and gets a personal entry pass. "
-            f"The fee includes 6 meals and unlimited tea and coffee for the whole 36 hours.\n\n"
+            f"The fee includes food 6 times and refreshments (tea and coffee) for the whole 36 hours.\n\n"
+            f"Accommodation is optional: Rs. {STAY_NIGHT_INR} per person per night, only on the nights of 4 and 6 February. "
+            f"If you don't need it, pay only the entry fee.\n\n"
+            f"The event runs from 8 AM on 5 February to 8 PM on 6 February. You must stay in the event hall for the whole "
+            f"event: you can't go to the accommodation or leave the college during it.\n\n"
             f"1. Go to {settings.SITE_URL}/portal\n"
             f"2. Log in with this email address ({m.email}) and the participant password.\n"
             f"   Password: {settings.HS_PARTICIPANT_PASSWORD}\n"

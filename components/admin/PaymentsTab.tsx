@@ -2,11 +2,16 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorText, formatDate } from "@/lib/api";
+import { stayNights } from "@/lib/stay";
 import { Modal, Notice, type Can, type PaymentRow } from "./shared";
 
 type Filter = "pending" | "verified" | "rejected" | "all";
 
-function MatchCell({ row, fee }: { row: PaymentRow; fee: number }) {
+/* What the payment is for, e.g. "Entry + 4 Feb and 6 Feb (men)". */
+const paidFor = (r: PaymentRow) =>
+  [r.purpose === "entry" ? "Entry" : "", r.stay_dates.length ? `Stay ${stayNights(r.stay_dates)} (${r.stay_room})` : ""].filter(Boolean).join(" + ");
+
+function MatchCell({ row }: { row: PaymentRow }) {
   const m = row.match;
   if (!m.found) {
     return (
@@ -19,7 +24,7 @@ function MatchCell({ row, fee }: { row: PaymentRow; fee: number }) {
   return (
     <div className="ops-match">
       <span className={m.exact ? "ok" : "warn"}>{m.exact ? "✓ Exact match" : "⚠ Found, check details"}</span>
-      <span className={m.amount_ok ? "ok" : "bad"}>Amount: {m.amount ?? "?"} {m.amount_ok ? "" : `(expected ${fee})`}</span>
+      <span className={m.amount_ok ? "ok" : "bad"}>Amount: {m.amount ?? "?"} {m.amount_ok ? "" : `(expected ₹${row.amount_inr})`}</span>
       <span className={m.status_ok ? "ok" : "bad"}>Status: {m.status || "listed"}</span>
       <span className={m.email_match || m.phone_match ? "ok" : "warn"}>
         Payer: {m.payer_name || m.email || m.phone || "—"} {m.email_match ? "· email ✓" : ""} {m.phone_match ? "· phone ✓" : ""}
@@ -33,7 +38,6 @@ const searchText = (r: PaymentRow) =>
 
 export default function PaymentsTab({ can }: { can: Can }) {
   const [rows, setRows] = useState<PaymentRow[] | null>(null);
-  const [fee, setFee] = useState(500);
   const [filter, setFilter] = useState<Filter>("pending");
   const [matchOnly, setMatchOnly] = useState<"all" | "exact" | "missing">("all");
   const [q, setQ] = useState("");
@@ -45,11 +49,8 @@ export default function PaymentsTab({ can }: { can: Can }) {
 
   const load = useCallback(
     () =>
-      api<{ payments: PaymentRow[]; fee_inr: number }>("admin/payments")
-        .then((r) => {
-          setRows(r.payments);
-          setFee(r.fee_inr);
-        })
+      api<{ payments: PaymentRow[] }>("admin/payments")
+        .then((r) => setRows(r.payments))
         .catch((e) => setError(errorText(e))),
     [],
   );
@@ -90,14 +91,14 @@ export default function PaymentsTab({ can }: { can: Can }) {
   const act = async (row: PaymentRow, action: "verify" | "reopen") => {
     const question =
       action === "verify"
-        ? `Verify ${row.member.name}'s payment ${row.transaction_id}?${row.match.exact ? "" : "\n\n⚠ This ID is NOT an exact match with the college list. Only continue if you checked it yourself."}\n\nTheir entry pass will be issued and emailed.`
-        : `Undo the decision for ${row.transaction_id} and move it back to pending? An issued pass will be cancelled.`;
+        ? `Verify ${row.member.name}'s payment ${row.transaction_id}?\n${paidFor(row)}: ₹${row.amount_inr}${row.match.exact ? "" : "\n\n⚠ This ID is NOT an exact match with the college list. Only continue if you checked it yourself."}\n\n${row.purpose === "entry" ? "Their entry pass will be issued and emailed." : "They'll be emailed that their accommodation is confirmed."}`
+        : `Undo the decision for ${row.transaction_id} and move it back to pending?${row.purpose === "entry" ? " An issued pass will be cancelled." : ""}`;
     if (!window.confirm(question)) return;
     setBusyId(row.id);
     setError("");
     try {
       await api(`admin/payments/${row.id}/${action}`, { body: {} });
-      setMsg(action === "verify" ? `Verified ${row.member.name} (${row.team.code}). Pass issued.` : `Moved ${row.transaction_id} back to pending.`);
+      setMsg(action === "verify" ? `Verified ${row.member.name} (${row.team.code}). ${row.purpose === "entry" ? "Pass issued." : "Accommodation confirmed."}` : `Moved ${row.transaction_id} back to pending.`);
       await load();
     } catch (e) {
       setError(errorText(e));
@@ -107,7 +108,7 @@ export default function PaymentsTab({ can }: { can: Can }) {
   };
 
   const bulk = async () => {
-    if (!window.confirm(`Verify all ${counts.exact} pending payments that exactly match the college list (ID + amount ₹${fee} + success status)?`)) return;
+    if (!window.confirm(`Verify all ${counts.exact} pending payments that exactly match the college list (ID + the right amount for what they chose + success status)?`)) return;
     setBulkBusy(true);
     setError("");
     let total = 0;
@@ -118,7 +119,7 @@ export default function PaymentsTab({ can }: { can: Can }) {
         setMsg(`Verified ${total}…`);
         if (r.remaining === 0 || r.verified === 0) break;
       }
-      setMsg(`Bulk verification done: ${total} payment(s) verified and passes emailed.`);
+      setMsg(`Bulk verification done: ${total} payment(s) verified and emailed.`);
     } catch (e) {
       setError(`${errorText(e)} (${total} verified before the error)`);
     } finally {
@@ -181,12 +182,13 @@ export default function PaymentsTab({ can }: { can: Can }) {
                   </td>
                   <td data-label="Transaction ID">
                     <span className="ops-mono" style={{ userSelect: "all" }}>{r.transaction_id}</span>
+                    <div className="ops-small"><b>₹{r.amount_inr}</b> · {paidFor(r)}</div>
                     {r.payer_note && <div className="ops-small">{r.payer_note}</div>}
                     {r.paid_on && <div className="ops-small">Paid on {formatDate(r.paid_on, false)}</div>}
                     {r.recorded_by_admin && <div className="ops-small">Recorded by organiser</div>}
                   </td>
                   <td data-label="Submitted" className="ops-small">{formatDate(r.created_at)}</td>
-                  <td data-label="College list check"><MatchCell row={r} fee={fee} /></td>
+                  <td data-label="College list check"><MatchCell row={r} /></td>
                   <td data-label="Status">
                     <span className={`ops-badge ops-badge--${r.status}`}>{r.status}</span>
                     {r.reviewed_by && <div className="ops-small">by {r.reviewed_by}</div>}
@@ -256,7 +258,7 @@ export default function PaymentsTab({ can }: { can: Can }) {
                       <span className="ops-mono" style={{ userSelect: "all" }}>{r.transaction_id}</span>
                       {r.recorded_by_admin && <div className="ops-small">Recorded by organiser</div>}
                     </td>
-                    <td data-label="Amount">₹{r.amount_inr}</td>
+                    <td data-label="Amount">₹{r.amount_inr}<div className="ops-small">{paidFor(r)}</div></td>
                     <td data-label="Verified" className="ops-small">
                       {r.reviewed_at ? formatDate(r.reviewed_at) : "—"}
                       {r.reviewed_by && <div>by {r.reviewed_by}</div>}
@@ -294,7 +296,7 @@ export default function PaymentsTab({ can }: { can: Can }) {
 
 const REASONS = [
   "This transaction ID is not in the college payment records.",
-  "The amount paid does not match the entry fee.",
+  "The amount paid does not match what you chose (entry fee and accommodation nights).",
   "The payment status is failed or refunded.",
   "This payment was made for a different participant.",
 ];

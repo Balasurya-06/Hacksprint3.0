@@ -27,7 +27,7 @@ from .models import (
     Team,
 )
 from .security import ApiError, api_view, audit, clean_name, clean_phone, clean_text, client_ip, enforce_limit, member_required, read_json, staff_required
-from .services import iso
+from .services import STAY_AFTER, STAY_BEFORE, iso
 
 
 def _int(data: dict, key: str, label: str, low: int, high: int) -> int:
@@ -41,10 +41,6 @@ def _int(data: dict, key: str, label: str, low: int, high: int) -> int:
 
 
 # ── Accommodation ──────────────────────────────────────────────────────
-# The only nights with accommodation: before the event, and after it ends. The night of 5 Feb is the hackathon.
-STAY_BEFORE, STAY_AFTER = "2027-02-04", "2027-02-06"
-
-
 def _stay_dates(s: StayRequest) -> list[str]:
     """Which nights a request covers, worked out from the saved night count and arrival time."""
     if s.nights >= 2:
@@ -136,7 +132,27 @@ def _stay_admin(s: StayRequest) -> dict:
 @staff_required("stay")
 def stay_list(request):
     rows = StayRequest.objects.select_related("team", "requested_by").order_by("team__code")
-    return JsonResponse({"requests": [_stay_admin(s) for s in rows]})
+    # Who has actually paid (or says so), night by night: the list the accommodation desk works from.
+    claims = (
+        PaymentSubmission.objects.select_related("member", "member__team")
+        .exclude(stay_dates="")
+        .exclude(status=PaymentSubmission.Status.REJECTED)
+        .order_by("member__team__code", "member__name", "id")
+    )
+    people = [
+        {
+            "id": c.id,
+            "name": c.member.name,
+            "phone": c.member.phone,
+            "team_code": c.member.team.code,
+            "team_name": c.member.team.name,
+            "dates": c.nights,
+            "room": c.stay_room,
+            "status": c.status,
+        }
+        for c in claims
+    ]
+    return JsonResponse({"requests": [_stay_admin(s) for s in rows], "people": people})
 
 
 @api_view(["PATCH"])

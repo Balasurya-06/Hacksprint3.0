@@ -202,6 +202,78 @@ class PaymentFlowTests(Base):
         self.assertEqual(CollegeReceipt.objects.count(), 2)
 
 
+class StayPaymentTests(Base):
+    BOTH = ["2027-02-04", "2027-02-06"]
+
+    def pay(self, client, txn, **extra):
+        return self.post(client, "/api/me/payment", {**PAYER, "transaction_id": txn, **extra})
+
+    def upload(self, admin, *rows):
+        text = "Payment ID,Amount,Status\n" + "\n".join(f"{t},{a},captured" for t, a in rows)
+        return admin.post("/api/admin/receipts/import", {"file": SimpleUploadedFile("c.csv", text.encode(), "text/csv")})
+
+    def test_amounts_follow_the_chosen_nights(self):
+        arun, bala = self.login_member("arun@example.com"), self.login_member("bala@example.com")
+        self.assertEqual(self.pay(arun, "pay_BOTH12345678", stay_dates=self.BOTH, stay_room="men").json()["me"]["submission"]["amount_inr"], 1200)
+        self.assertEqual(self.pay(bala, "pay_ONEN12345678", stay_dates=["2027-02-06"], stay_room="women").json()["me"]["submission"]["amount_inr"], 850)
+        admin = self.login_staff()
+        self.upload(admin, ("pay_BOTH12345678", 1200), ("pay_ONEN12345678", 500))  # Bala paid only the entry fee
+        exact = {p["transaction_id"]: p["match"]["exact"] for p in admin.get("/api/admin/payments").json()["payments"]}
+        self.assertEqual(exact, {"pay_BOTH12345678": True, "pay_ONEN12345678": False})
+        mail.outbox.clear()
+        self.assertEqual(self.post(admin, "/api/admin/payments/verify-exact", {"confirm": True}).json()["verified"], 1)
+        self.assertIn("4 February and 6 February", mail.outbox[0].body)
+        people = {p["name"]: p for p in admin.get("/api/admin/stay").json()["people"]}
+        self.assertEqual((people["Arun Kumar"]["dates"], people["Arun Kumar"]["status"]), (self.BOTH, "verified"))
+        self.assertEqual((people["Bala"]["room"], people["Bala"]["status"]), ("women", "pending"))
+
+    def test_bad_choices(self):
+        arun = self.login_member("arun@example.com")
+        for extra in ({"stay_dates": ["2027-02-05"], "stay_room": "men"}, {"stay_dates": self.BOTH}, {"stay_dates": "x"}, {"stay_dates": [{}]}, {"purpose": "free"}):
+            self.assertEqual(self.pay(arun, "pay_BADD12345678", **extra).status_code, 400, extra)
+        # Accommodation alone needs an entry-fee payment first.
+        self.assertEqual(self.pay(arun, "pay_BADD12345678", purpose="stay", stay_dates=self.BOTH, stay_room="men").status_code, 409)
+        self.assertFalse(PaymentSubmission.objects.exists())
+
+    def test_adding_accommodation_later(self):
+        arun, admin = self.login_member("arun@example.com"), self.login_staff()
+        self.pay(arun, "pay_ENTR12345678", stay_dates=["2027-02-04"], stay_room="men")
+        entry = PaymentSubmission.objects.get()
+        self.post(admin, f"/api/admin/payments/{entry.id}/verify")
+        self.assertEqual(self.pay(arun, "pay_STAY12345678", purpose="stay").status_code, 400)  # no night chosen
+        self.assertEqual(self.pay(arun, "pay_STAY12345678", purpose="stay", stay_dates=self.BOTH, stay_room="men").status_code, 409)  # 4 Feb already paid
+        r = self.pay(arun, "pay_STAY12345678", purpose="stay", stay_dates=["2027-02-06"], stay_room="men")
+        self.assertEqual(r.status_code, 200, r.content)
+        me = r.json()["me"]
+        self.assertEqual((me["payment_status"], me["submission"]["id"], me["stay_payments"][0]["amount_inr"]), ("verified", entry.id, 350))
+        stay = PaymentSubmission.objects.get(purpose="stay")
+        # Rejecting, undoing or verifying it never touches the entry fee or the pass.
+        for action, body in (("reject", {"reason": "Not in list"}), ("reopen", {}), ("verify", {})):
+            self.assertEqual(self.post(admin, f"/api/admin/payments/{stay.id}/{action}", body).status_code, 200)
+            self.lead.refresh_from_db()
+            self.assertEqual(self.lead.payment_status, "verified")
+            self.assertTrue(EntryPass.objects.filter(member=self.lead).exists())
+        self.assertEqual(self.post(admin, f"/api/admin/payments/{entry.id}/reopen").status_code, 200)  # the newer stay claim doesn't block it
+
+    def test_undo_cannot_double_book_a_night(self):
+        arun, admin = self.login_member("arun@example.com"), self.login_staff()
+        self.pay(arun, "pay_ENTR12345678")
+        night = {"purpose": "stay", "stay_dates": ["2027-02-04"], "stay_room": "men"}
+        self.pay(arun, "pay_STAYA2345678", **night)
+        first = PaymentSubmission.objects.get(purpose="stay")
+        self.post(admin, f"/api/admin/payments/{first.id}/reject", {"reason": "Not in list"})
+        self.assertEqual(self.pay(arun, "pay_STAYB2345678", **night).status_code, 200)
+        self.assertEqual(self.post(admin, f"/api/admin/payments/{first.id}/reopen").status_code, 409)
+
+    def test_organiser_records_accommodation(self):
+        admin = self.login_staff()
+        url = f"/api/admin/members/{self.m2.id}/record-payment"
+        self.assertEqual(self.post(admin, url, {"transaction_id": "pay_CASH12345678"}).status_code, 200)
+        r = self.post(admin, url, {"transaction_id": "pay_CASH22345678", "purpose": "stay", "stay_dates": self.BOTH, "stay_room": "women"})
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(PaymentSubmission.objects.get(purpose="stay").amount_inr, 700)
+
+
 class TeamEditTests(Base):
     def test_lead_can_replace_member_and_old_session_ends(self):
         bala = self.login_member("bala@example.com")

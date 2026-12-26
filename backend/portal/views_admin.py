@@ -38,7 +38,9 @@ from .security import (
 )
 from .services import (
     check_admin_password,
+    clean_stay,
     config_public,
+    create_claim,
     iso,
     results_payload,
     receipt_match,
@@ -192,7 +194,7 @@ def stats(request):
                 "invited": active.filter(invited_at__isnull=False).count(),
                 "logged_in": active.filter(last_login_at__isnull=False).count(),
             },
-            "collected_inr": verified * cfg.fee_inr,
+            "collected_inr": verified * cfg.fee_inr,  # entry fees only, to compare with expected_inr
             "expected_inr": active.count() * cfg.fee_inr,
             "receipts": CollegeReceipt.objects.count(),
             "checked_in": EntryPass.objects.filter(checked_in_at__isnull=False).count(),
@@ -205,7 +207,7 @@ def stats(request):
 def _team_dict(team: Team, show_medical: bool = False) -> dict:
     members = []
     for m in team.members.all():
-        subs = list(m.submissions.all())
+        subs = [s for s in m.submissions.all() if s.purpose == PaymentSubmission.Purpose.ENTRY]
         latest = max(subs, key=lambda s: s.created_at) if subs else None
         pass_ = getattr(m, "entry_pass", None)  # None when no pass exists yet
         members.append(
@@ -355,7 +357,7 @@ def member_detail(request, member_id: int):
             raise ApiError("Member not found.", 404)
         team_id = m.team_id
         if request.method == "DELETE":
-            if m.payment_status == Member.PayStatus.VERIFIED:
+            if m.payment_status == Member.PayStatus.VERIFIED or m.submissions.filter(status=PaymentSubmission.Status.VERIFIED).exists():
                 raise ApiError("This member has a verified payment. Undo the verification first.", 409)
             if m.is_leader and m.team.members.count() > 1:
                 raise ApiError("Make someone else the team lead before removing this member.", 409)
@@ -390,18 +392,13 @@ def member_record_payment(request, member_id: int):
     data = read_json(request)
     txn = clean_txn(data.get("transaction_id"))
     note = clean_text(data.get("note"), "Note", max_len=300, required=False)
+    nights, room = clean_stay(data)
     try:
         with transaction.atomic():
             m = Member.objects.select_for_update().filter(pk=member_id).first()
             if m is None:
                 raise ApiError("Member not found.", 404)
-            if m.payment_status in (Member.PayStatus.PENDING, Member.PayStatus.VERIFIED):
-                raise ApiError("This member already has a pending or verified payment. Review that instead.", 409)
-            sub = PaymentSubmission.objects.create(
-                member=m, transaction_id=txn, amount_inr=SiteConfig.load().fee_inr, recorded_by_admin=True, admin_note=note
-            )
-            m.payment_status = Member.PayStatus.PENDING
-            m.save(update_fields=["payment_status", "updated_at"])
+            sub = create_claim(m, txn, data.get("purpose") or "entry", nights, room, recorded_by_admin=True, admin_note=note)
     except IntegrityError:
         raise ApiError("That transaction ID is already claimed by another member.", 409)
     verify_submission(sub.id, request.user, note or "Recorded by organiser")
@@ -571,7 +568,7 @@ def payments(request):
                 "admin_note": s.admin_note,
                 "recorded_by_admin": s.recorded_by_admin,
                 "reviewed_by": s.reviewed_by.get_username() if s.reviewed_by else None,
-                "match": receipt_match(s, r, fee),
+                "match": receipt_match(s, r),
                 "case_mismatch_with": case_hint,
             }
         )
@@ -603,10 +600,9 @@ def verify_exact_matches(request):
     """Verify every pending claim whose ID is on the college list with the right amount and a success status."""
     if read_json(request).get("confirm") is not True:
         raise ApiError("Confirmation missing.")
-    fee = SiteConfig.load().fee_inr
     pending = list(PaymentSubmission.objects.select_related("member").filter(status=PaymentSubmission.Status.PENDING))
     receipts = {r.payment_id: r for r in CollegeReceipt.objects.filter(payment_id__in=[s.transaction_id for s in pending])}
-    matches = [s for s in pending if receipt_match(s, receipts.get(s.transaction_id), fee).get("exact")]
+    matches = [s for s in pending if receipt_match(s, receipts.get(s.transaction_id)).get("exact")]
     done, skipped = 0, 0
     # Each verification emails the member, so work in batches of 20; the dashboard repeats until done.
     for s in matches[:20]:

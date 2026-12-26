@@ -4,6 +4,8 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, errorText, formatDate, initSession } from "@/lib/api";
 import { FEE_INCLUDES } from "@/lib/fee";
+import { EVENT_HALL_RULE, STAY_NIGHT_INR, stayNights } from "@/lib/stay";
+import StayPicker, { type StayRoom } from "@/components/ops/StayPicker";
 import { OFFICIAL_CONTACTS, showPhone, whatsappLink } from "@/lib/contacts";
 import dynamic from "next/dynamic";
 import type { PassData } from "./EntryPass";
@@ -20,6 +22,8 @@ type Submission = {
   id: number;
   transaction_id: string;
   amount_inr: number;
+  stay_dates: string[];
+  stay_room: StayRoom;
   paid_on: string | null;
   status: "pending" | "verified" | "rejected";
   reject_reason: string;
@@ -42,6 +46,7 @@ type Dashboard = {
     phone: string;
     college: string;
     submission: Submission | null;
+    stay_payments: Submission[];
     pass_ready: boolean;
     medical_note: string;
     medical_updated_at: string | null;
@@ -160,7 +165,7 @@ function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDa
       flag: needsAction ? "!" : undefined,
     },
     { id: "team", label: "My team", title: "Your team", hint: `${team.code} · ${team.paid} of ${team.size} members paid`, icon: "users", group: "Final round" },
-    { id: "stay", label: "Accommodation", title: "Accommodation", hint: "Need a place to stay? Tell us in advance", icon: "home", group: "Event day" },
+    { id: "stay", label: "Accommodation", title: "Accommodation", hint: "Optional: nights of 4 and 6 February", icon: "home", group: "Event day" },
     { id: "checklist", label: "Before you come", title: "Before you come", hint: "What to bring to the final round at KAHE", icon: "list", group: "Event day" },
     { id: "medical", label: "Medical & needs", title: "Medical & special needs", hint: "Private: only the organisers' medical desk sees this", icon: "heart", group: "Event day" },
     { id: "certificate", label: "Certificate", title: "Feedback & certificate", hint: "Opens when the event ends", icon: "award", group: "After the event" },
@@ -238,6 +243,7 @@ function PortalShell({ dash, setDash, reload, logout }: { dash: Dashboard; setDa
           {active.id === "stay" && (
             <div style={{ maxWidth: 860 }}>
               <AccommodationCard dash={dash} />
+              <StayPaymentCard dash={dash} setDash={setDash} onPayEntry={() => openTab("payment")} />
               <StayPanel phone={me.phone} teamSize={team.size} />
               <SafePaymentCard />
             </div>
@@ -340,7 +346,7 @@ function progressSteps(dash: Dashboard) {
   const status = me.payment_status;
   return [
     { label: "Logged in", done: true },
-    { label: `Pay ₹${config.fee_inr} on the college's official Razorpay link`, done: status === "pending" || status === "verified" },
+    { label: `Pay ₹${config.fee_inr} (plus accommodation, only if you need it) on the college's official Razorpay link`, done: status === "pending" || status === "verified" },
     { label: "Submit your payment ID, name and team name here", done: status === "pending" || status === "verified" },
     { label: "Organisers match it with the college's payment records", done: status === "verified" },
     { label: "Download your personal entry pass", done: me.pass_ready },
@@ -519,7 +525,7 @@ function PaymentView({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboar
               <h2 className="ops-h2">{status === "verified" ? "Your entry pass" : "Pay your entry fee"}</h2>
               <Badge status={status} />
             </div>
-            {status === "verified" ? <PassPanel /> : <PaymentPanel dash={dash} setDash={setDash} />}
+            {status === "verified" ? <PassPanel /> : <PaymentPanel dash={dash} setDash={setDash} purpose="entry" />}
           </div>
         </div>
         <div>
@@ -560,13 +566,17 @@ function AccommodationCard({ dash, onRequest }: { dash: Dashboard; onRequest?: (
         <Icon name="home" /> Need accommodation?
       </h2>
       <p style={{ margin: "8px 0 0" }}>
-        <b>Tell us before you come.</b> Accommodation is available only for the <b>nights of 4 and 6 February</b>, for those who ask in advance, and it has an <b>additional cost</b>: it is not part of the ₹{dash.config.fee_inr} entry fee.
+        <b>Accommodation is optional.</b> If you don&apos;t need it, pay only the ₹{dash.config.fee_inr} entry fee. It is available only on the <b>nights of 4 and 6 February</b>: <b>₹{STAY_NIGHT_INR}</b> per person for one night, <b>₹{STAY_NIGHT_INR * 2}</b> for both.
       </p>
       <ol className="ops-steps" style={{ margin: "14px 0" }}>
-        <li>Send the accommodation request, or call or WhatsApp an official number.</li>
-        <li>We confirm your stay and the cost, and send you the college&apos;s Razorpay link for it from an official number below.</li>
-        <li>Pay only through that link. If any other number sends you an accommodation link, don&apos;t pay: we are not responsible for it.</li>
+        <li><b>Night of 4 February:</b> come the day before and stay until the event starts.</li>
+        <li><b>5 February, 8 AM to 6 February, 8 PM:</b> the event. No accommodation.</li>
+        <li><b>Night of 6 February:</b> stay after the event and leave on the morning of 7 February.</li>
       </ol>
+      <p className="ops-alert ops-alert--warn" style={{ margin: "0 0 14px" }}>{EVENT_HALL_RULE}</p>
+      <p style={{ margin: "0 0 14px" }}>
+        Each person pays for their own stay on the same official link as the entry fee. One member also sends the team&apos;s request, so we know when you arrive.
+      </p>
       {onRequest && (
         <button className="ops-btn ops-btn--primary" style={{ marginBottom: 12 }} onClick={onRequest}>
           <Icon name="home" /> Request accommodation
@@ -587,7 +597,7 @@ function SafePaymentCard() {
         <li>
           <Icon name="check" />
           <span>
-            <b>There is only one entry-fee link:</b> our college&apos;s official Razorpay link, shown on the payment page of this dashboard.
+            <b>There is only one payment link:</b> our college&apos;s official Razorpay link, shown on the payment page of this dashboard.
           </span>
         </li>
         <li>
@@ -599,7 +609,7 @@ function SafePaymentCard() {
         <li>
           <Icon name="home" />
           <span>
-            <b>Accommodation is the only separate payment.</b> Its Razorpay link comes only from the official numbers below, after you ask for it.
+            <b>Accommodation is paid on the same link.</b> If anyone sends you a different link for it, don&apos;t pay.
           </span>
         </li>
       </ul>
@@ -746,8 +756,46 @@ function MedicalCard({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboar
   );
 }
 
-function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboard) => void }) {
+/* Accommodation tab: what's already paid, and paying for a night after the entry fee. */
+function StayPaymentCard({ dash, setDash, onPayEntry }: { dash: Dashboard; setDash: (d: Dashboard) => void; onPayEntry: () => void }) {
+  const { me } = dash;
+  const entryPaid = me.payment_status === "pending" || me.payment_status === "verified";
+  const claims = [...(me.submission?.stay_dates.length ? [me.submission] : []), ...me.stay_payments];
+  const taken = claims.filter((s) => s.status !== "rejected").flatMap((s) => s.stay_dates);
+  return (
+    <div className="ops-card" style={{ marginBottom: 18 }}>
+      <h2 className="ops-h2" style={{ marginBottom: 12 }}>
+        <Icon name="rupee" /> My accommodation payment
+      </h2>
+      {claims.map((s) => (
+        <div key={s.id} style={{ marginBottom: 12 }}>
+          <b>Night of {stayNights(s.stay_dates)}</b> · {s.stay_room === "women" ? "Women" : "Men"} <Badge status={s.status} />
+          <div className="ops-small ops-mono">{s.transaction_id}</div>
+          {s.status === "rejected" && s.reject_reason && <div className="ops-small">“{s.reject_reason}”</div>}
+        </div>
+      ))}
+      {!entryPaid ? (
+        <>
+          <p style={{ margin: "0 0 12px" }}>You haven&apos;t paid the entry fee yet. Choose your nights there and pay for everything together.</p>
+          <button className="ops-btn ops-btn--primary" onClick={onPayEntry}>Pay entry fee and accommodation</button>
+        </>
+      ) : taken.length >= 2 ? (
+        <p style={{ margin: 0 }}>Both nights are submitted. There&apos;s nothing more to pay.</p>
+      ) : (
+        /* A new form after each submission, so an old payment ID is never left in it. */
+        <PaymentPanel key={claims.length} dash={dash} setDash={setDash} purpose="stay" taken={taken} />
+      )}
+    </div>
+  );
+}
+
+function PaymentPanel({ dash, setDash, purpose, taken = [] }: { dash: Dashboard; setDash: (d: Dashboard) => void; purpose: "entry" | "stay"; taken?: string[] }) {
   const { me, team, config, payment_url } = dash;
+  const entry = purpose === "entry";
+  const [nights, setNights] = useState<string[]>([]);
+  const [room, setRoom] = useState<StayRoom>("");
+  const total = (entry ? config.fee_inr : 0) + STAY_NIGHT_INR * nights.length;
+  const ready = nights.length ? room !== "" : entry;
   const sub = me.submission;
   const [txn, setTxn] = useState("");
   const [payer, setPayer] = useState(me.name);
@@ -760,7 +808,7 @@ function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboa
   const formRef = useRef<HTMLFormElement>(null);
   const today = new Date().toISOString().slice(0, 10);
 
-  if (me.payment_status === "pending" && sub) {
+  if (entry && me.payment_status === "pending" && sub) {
     return (
       <div className="ops-form">
         <div className="ops-alert">We&apos;ve got your payment ID. The organisers are matching it with the college&apos;s payment records. You&apos;ll get an email as soon as your pass is ready. This usually takes less than a day.</div>
@@ -769,6 +817,8 @@ function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboa
           <dd className="ops-mono">{sub.transaction_id}</dd>
           <dt>Amount</dt>
           <dd>₹{sub.amount_inr}</dd>
+          <dt>Accommodation</dt>
+          <dd>{sub.stay_dates.length ? `Night of ${stayNights(sub.stay_dates)}` : "Not needed"}</dd>
           <dt>Submitted</dt>
           <dd>{formatDate(sub.created_at)}</dd>
         </dl>
@@ -790,7 +840,7 @@ function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboa
     setBusy(true);
     setError("");
     try {
-      const d = await api<Dashboard>("me/payment", { body: { transaction_id: txn.trim(), payer_name: payer.trim(), team_name: teamName.trim(), paid_on: paidOn || null } });
+      const d = await api<Dashboard>("me/payment", { body: { transaction_id: txn.trim(), payer_name: payer.trim(), team_name: teamName.trim(), paid_on: paidOn || null, purpose, stay_dates: nights, stay_room: room } });
       setDash(d);
     } catch (err) {
       setError(errorText(err));
@@ -801,21 +851,41 @@ function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboa
 
   return (
     <div className="ops-form">
-      {me.payment_status === "rejected" && sub && (
+      {entry && me.payment_status === "rejected" && sub && (
         <div className="ops-alert ops-alert--error">
           We couldn&apos;t verify <b className="ops-mono">{sub.transaction_id}</b>: {sub.reject_reason}. Please check your receipt and submit the correct ID below.
         </div>
       )}
 
-      <p style={{ margin: 0 }}>
-        Each member pays <b>₹{config.fee_inr}</b> on our college&apos;s official Razorpay page. Payment doesn&apos;t happen inside this dashboard.
-      </p>
-      <div className="ops-alert ops-alert--ok">
-        <b>Included for each person:</b> {FEE_INCLUDES}. Show your entry pass at the food counter.
+      {entry && (
+        <>
+          <p style={{ margin: 0 }}>
+            Each member pays <b>₹{config.fee_inr}</b> on our college&apos;s official Razorpay page. Payment doesn&apos;t happen inside this dashboard.
+          </p>
+          <div className="ops-alert ops-alert--ok">
+            <b>What the ₹{config.fee_inr} entry fee covers for each person:</b> {FEE_INCLUDES}. Show your entry pass at the food counter.
+          </div>
+        </>
+      )}
+      <div>
+        <h3 className="ops-h2" style={{ fontSize: "1.15rem" }}>{entry ? "Need accommodation? (optional)" : "Add accommodation (optional)"}</h3>
+        <p className="ops-small" style={{ margin: "4px 0 10px" }}>
+          {entry ? "If you don't need it, leave this empty and pay only the entry fee. " : ""}There is no accommodation on the night of 5 February: everyone is in the event hall.
+        </p>
+        <StayPicker dates={nights} room={room} taken={taken} onChange={(d, r) => { setNights(d); setRoom(r); setConfirm(false); }} />
       </div>
+      {total > 0 && (
+        <div className="ops-alert">
+          <b>Your total: ₹{total}</b>
+          <br />
+          On the college page, tick only: {entry && <b>Registration fees ₹{config.fee_inr}</b>}
+          {entry && nights.length > 0 && " and "}
+          {nights.length > 0 && <b>Accommodation {nights.length} day ₹{STAY_NIGHT_INR * nights.length}</b>}.
+        </div>
+      )}
       <ol className="ops-steps">
         <li>Open the official link below.</li>
-        <li>Fill in your details on the college page and pay.</li>
+        <li>Fill in your details on the college page, check the total and pay.</li>
         <li>Come back here and submit your payment ID, name and team name.</li>
       </ol>
 
@@ -835,7 +905,7 @@ function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboa
       )}
       {payment_url && (
         <p className="ops-small">
-          The only official link: <b className="ops-mono" style={{ overflowWrap: "anywhere" }}>{payment_url}</b>. Pay only once, for yourself, and keep a screenshot of the success screen.
+          The only official link: <b className="ops-mono" style={{ overflowWrap: "anywhere" }}>{payment_url}</b>. Pay for yourself only, and keep a screenshot of the success screen.
         </p>
       )}
 
@@ -865,10 +935,10 @@ function PaymentPanel({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboa
           <input className="ops-input" type="date" min="2026-01-01" max={today} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
         </label>
         <label className="ops-check">
-          <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />I paid ₹{config.fee_inr} for myself ({me.name}) and this ID is from my own receipt.
+          <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />I paid ₹{total} for myself ({me.name}) and this ID is from my own receipt.
         </label>
         {error && <div className="ops-alert ops-alert--error">{error}</div>}
-        <button className="ops-btn ops-btn--good ops-btn--block" disabled={busy || !confirm || txn.trim().length < 6 || payer.trim().length < 2 || teamName.trim().length < 2}>
+        <button className="ops-btn ops-btn--good ops-btn--block" disabled={busy || !confirm || !ready || txn.trim().length < 6 || payer.trim().length < 2 || teamName.trim().length < 2}>
           {busy ? "Submitting…" : "Submit for verification"}
         </button>
       </form>

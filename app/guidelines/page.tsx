@@ -1,3 +1,4 @@
+import { STAY_NIGHT_INR } from "@/lib/stay";
 type GuidelineItem = {
   text: string;
   subitems?: string[];
@@ -127,7 +128,9 @@ const sections: GuidelineSection[] = [
       { text: "Participants are responsible for their personal belongings." },
       { text: "Any damage to institutional or event property caused intentionally or through negligence may result in appropriate action." },
       { text: "Participants must follow all safety and security instructions issued by the institution and organizing team." },
-      { text: "The final-round fee of ₹500 per person includes 6 meals and unlimited tea and coffee for the whole 36 hours. Accommodation is available only for the nights of 4 and 6 February, on advance request, at an additional cost." },
+      { text: "The final-round fee of ₹500 per person includes food 6 times and refreshments (tea and coffee) for the whole 36 hours." },
+      { text: `Accommodation is optional and costs ₹${STAY_NIGHT_INR} per person per night. It is available only on the nights of 4 February (before the event) and 6 February (after the event). Those staying on 6 February leave on the morning of 7 February.` },
+      { text: "The event runs from 8 AM on 5 February to 8 PM on 6 February. Participants must stay in the event hall for the whole event. They are the organizers' responsibility, so they may not go to the accommodation or leave the college during it." },
       { text: "Smoking, alcohol consumption, illegal substances, and prohibited activities are strictly forbidden within the event premises." },
     ],
   },

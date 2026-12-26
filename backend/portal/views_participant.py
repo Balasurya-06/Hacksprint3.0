@@ -27,6 +27,7 @@ from .security import (
 )
 from .services import (
     check_participant_password,
+    clean_stay,
     config_public,
     latest_submission,
     member_public,
@@ -88,6 +89,7 @@ def _dashboard(member: Member) -> dict:
         "me": {
             **member_public(member),
             "submission": submission_dict(sub),
+            "stay_payments": [submission_dict(s) for s in member.submissions.filter(purpose="stay").order_by("created_at")],
             "pass_ready": pass_ready,
             "medical_note": member.medical_note,
             "medical_updated_at": member.medical_updated_at.isoformat() if member.medical_updated_at else None,
@@ -133,7 +135,8 @@ def submit_txn(request):
     payer = clean_text(data.get("payer_name"), "Name", max_len=80, min_len=2)
     team_name = clean_text(data.get("team_name"), "Team name", max_len=80, min_len=2)
     note = f"Name: {payer} · Team: {team_name}"
-    sub = submit_payment(member, txn, paid_on, note)
+    nights, room = clean_stay(data)
+    sub = submit_payment(member, txn, paid_on, note, data.get("purpose") or "entry", nights, room)
     audit(request, "payment_submitted", member.email, transaction_id=txn, submission=sub.id)
     member.refresh_from_db()
     return JsonResponse(_dashboard(member))
@@ -187,7 +190,7 @@ def change_member(request, member_id: int):
         target = Member.objects.select_for_update().filter(pk=member_id, team_id=lead.team_id).first()
         if target is None:
             raise ApiError("Member not found in your team.", 404)
-        if not target.can_be_changed:
+        if not target.can_be_changed or target.submissions.exclude(status="rejected").exists():
             raise ApiError("This member has already submitted a payment, so their details are locked. Contact the organisers.", 409)
         if request.method == "DELETE":
             if target.is_leader:

@@ -5,8 +5,8 @@ import { api, errorText, formatDate } from "@/lib/api";
 import { STAY_BADGE, STAY_BEFORE, STAY_LABEL, STAY_NIGHTS, stayNights, type Stay } from "@/lib/stay";
 
 const NEXT_STEP: Record<Stay["status"], string> = {
-  requested: "We've got your request. We'll call or WhatsApp you from an official number with the cost and the payment link.",
-  arranged: "Your stay is arranged. Pay only through the Razorpay link sent from an official number.",
+  requested: "We've got your request. Each person staying pays for their own nights in this dashboard.",
+  arranged: "Your stay is arranged. Each person staying pays for their own nights in this dashboard, on the official link.",
   paid: "Your stay is confirmed and paid. See you at KAHE!",
   declined: "We couldn't arrange this. Call an official number if you still need help.",
 };
@@ -97,7 +97,7 @@ export default function StayPanel({ phone, teamSize }: { phone: string; teamSize
     <form className="ops-card ops-card--accent ops-form" onSubmit={send}>
       <div>
         <h2 className="ops-h2">{stay ? "Change your request" : "Request accommodation"}</h2>
-        <p className="ops-small">One request for your whole team. Sending it is free: we confirm the cost with you first.</p>
+        <p className="ops-small">One request for your whole team, so we know how many are coming and when. It isn&apos;t a payment: each person pays for their own nights above.</p>
       </div>
       <div className="ops-row">
         <label className="ops-field">

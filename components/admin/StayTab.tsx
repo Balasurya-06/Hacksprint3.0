@@ -7,17 +7,23 @@ import { whatsappLink } from "@/lib/contacts";
 import { Modal, Notice } from "./shared";
 
 type Row = Stay & { team_code: string; team_name: string; team_status: string };
+/* One person's payment that includes accommodation. */
+type Person = { id: number; name: string; phone: string; team_code: string; team_name: string; dates: string[]; room: string; status: "pending" | "verified" };
 
 export default function StayTab() {
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [people, setPeople] = useState<Person[]>([]);
   const [show, setShow] = useState<StayStatus | "all">("all");
   const [editing, setEditing] = useState<Row | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(
     () =>
-      api<{ requests: Row[] }>("admin/stay")
-        .then((r) => setRows(r.requests))
+      api<{ requests: Row[]; people: Person[] }>("admin/stay")
+        .then((r) => {
+          setRows(r.requests);
+          setPeople(r.people);
+        })
         .catch((e) => setError(errorText(e))),
     [],
   );
@@ -27,12 +33,11 @@ export default function StayTab() {
 
   const shown = useMemo(() => (rows || []).filter((r) => show === "all" || r.status === show), [rows, show]);
   const beds = useMemo(() => {
-    const live = (rows || []).filter((r) => r.status !== "declined");
-    // Beds needed on each night, e.g. "12 / 8".
-    const perNight = (who: "men" | "women") =>
-      STAY_NIGHTS.map((night) => live.filter((r) => r.dates.includes(night.date)).reduce((n, r) => n + r[who], 0)).join(" / ");
+    // Beds with a verified payment on each night, e.g. "12 / 8".
+    const perNight = (room: string) =>
+      STAY_NIGHTS.map((night) => people.filter((p) => p.status === "verified" && p.room === room && p.dates.includes(night.date)).length).join(" / ");
     return { men: perNight("men"), women: perNight("women") };
-  }, [rows]);
+  }, [people]);
 
   if (!rows) return error ? <Notice kind="error">{error}</Notice> : <div className="ops-spinner" />;
   const count = (s: StayStatus) => rows.filter((r) => r.status === s).length;
@@ -42,10 +47,30 @@ export default function StayTab() {
       {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
       <div className="ops-grid ops-grid--stats" style={{ marginBottom: 16 }}>
         <div className={`ops-stat ${count("requested") ? "ops-stat--warn" : ""}`}><b>{count("requested")}</b><span>Waiting for you</span></div>
-        <div className="ops-stat"><b>{beds.men}</b><span>Men&apos;s beds (4 / 6 Feb)</span></div>
-        <div className="ops-stat"><b>{beds.women}</b><span>Women&apos;s beds (4 / 6 Feb)</span></div>
-        <div className="ops-stat ops-stat--good"><b>{count("paid")}</b><span>Teams paid</span></div>
+        <div className="ops-stat"><b>{beds.men}</b><span>Men&apos;s beds paid (4 / 6 Feb)</span></div>
+        <div className="ops-stat"><b>{beds.women}</b><span>Women&apos;s beds paid (4 / 6 Feb)</span></div>
+        <div className="ops-stat ops-stat--good"><b>{people.filter((p) => p.status === "verified").length}</b><span>Verified payments</span></div>
       </div>
+      <h2 className="ops-h2">Who has paid ({people.length})</h2>
+      <p className="ops-small" style={{ margin: "4px 0 12px" }}>From the payments people submitted. Give a bed only when the payment is verified.</p>
+      <div className="ops-table-wrap" style={{ marginBottom: 28 }}>
+        <table className="ops-table ops-table--cards">
+          <thead><tr><th>Person</th><th>Team</th><th>Nights</th><th>For</th><th>Payment</th></tr></thead>
+          <tbody>
+            {people.map((p) => (
+              <tr key={p.id}>
+                <td data-label="Person"><b>{p.name}</b><div className="ops-small"><a className="ops-link" href={`tel:${p.phone}`}>{p.phone}</a></div></td>
+                <td data-label="Team">{p.team_name}<div className="ops-small ops-mono">{p.team_code}</div></td>
+                <td data-label="Nights">{stayNights(p.dates)}</td>
+                <td data-label="For">{p.room === "women" ? "Women" : "Men"}</td>
+                <td data-label="Payment"><span className={`ops-badge ops-badge--${p.status}`}>{p.status}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {people.length === 0 && <div className="ops-empty">Nobody has paid for accommodation yet.</div>}
+      </div>
+      <h2 className="ops-h2" style={{ marginBottom: 12 }}>Team requests</h2>
       <div className="ops-toolbar">
         <select className="ops-select" value={show} onChange={(e) => setShow(e.target.value as typeof show)} aria-label="Show">
           <option value="all">All requests ({rows.length})</option>
@@ -119,9 +144,9 @@ function StayModal({ row, onClose, onSaved }: { row: Row; onClose: () => void; o
         </label>
         <label className="ops-field">
           <span>Message the team sees (optional)</span>
-          <textarea className="ops-textarea" maxLength={300} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="e.g. 2 beds in the boys' hostel. We'll WhatsApp you the Razorpay link." />
+          <textarea className="ops-textarea" maxLength={300} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="e.g. 2 beds in the boys' hostel. Report to the hostel office on arrival." />
         </label>
-        <p className="ops-small">Send the accommodation payment link only from an official number, not in this message.</p>
+        <p className="ops-small">Each person pays for their own nights in the participant dashboard. Never send a separate payment link.</p>
         {error && <div className="ops-alert ops-alert--error">{error}</div>}
         <button className="ops-btn ops-btn--primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</button>
       </div>

@@ -63,6 +63,9 @@ export type Match = {
 };
 
 export type PaymentRow = Submission & {
+  purpose: "entry" | "stay";
+  stay_dates: string[];
+  stay_room: string;
   member: { id: number; name: string; email: string; phone: string; is_leader: boolean };
   team: { id: number; code: string; name: string };
   payer_note: string;
