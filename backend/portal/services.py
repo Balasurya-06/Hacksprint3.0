@@ -311,15 +311,20 @@ def receipt_match(sub: PaymentSubmission, receipt: CollegeReceipt | None) -> dic
     """How well a submitted transaction ID lines up with the college's list."""
     if receipt is None:
         return {"found": False}
-    amount_ok = receipt.amount_inr is None or receipt.amount_inr == sub.amount_inr
-    # They may have typed another email or phone on the college page than the one they registered with.
+    amount_ok = receipt.amount_inr is not None and receipt.amount_inr == sub.amount_inr
+    # Knowing a transaction ID doesn't prove you paid it: it's on every screenshot of the receipt. Only the registered
+    # email counts as proof, because its owner confirmed it with a code. The phone (a team lead can type any number for a
+    # member they add) and the details typed with the claim are only hints for the organiser who checks it by hand.
     payer = sub.payer_details or {}
-    email_ok = bool(receipt.email) and receipt.email.strip().lower() in (sub.member.email, payer.get("email"))
-    phones = {p[-10:] for p in (sub.member.phone, payer.get("phone"), payer.get("phone2")) if p}
-    phone_ok = bool(receipt.phone) and receipt.phone[-10:] in phones
+    email, phone = receipt.email.strip().lower(), re.sub(r"\D", "", receipt.phone)[-10:]
+    email_ok = bool(email) and email == sub.member.email
+    phone_ok = len(phone) == 10 and phone == sub.member.phone[-10:]
+    typed_ok = (bool(email) and email == payer.get("email")) or (
+        len(phone) == 10 and phone in {(payer.get(k) or "")[-10:] for k in ("phone", "phone2")}
+    )
     # Paid for fewer nights than chosen? Then this is how many nights the money covers.
     nights_paid = None
-    if not amount_ok and receipt.is_success:
+    if receipt.amount_inr is not None and not amount_ok and receipt.is_success:
         extra = receipt.amount_inr - (sub.amount_inr - STAY_NIGHT_INR * len(sub.nights))
         least = 0 if sub.purpose == PaymentSubmission.Purpose.ENTRY else STAY_NIGHT_INR
         if extra >= least and extra % STAY_NIGHT_INR == 0 and extra // STAY_NIGHT_INR < len(sub.nights):
@@ -338,7 +343,8 @@ def receipt_match(sub: PaymentSubmission, receipt: CollegeReceipt | None) -> dic
         "paid_at": receipt.paid_at,
         "email_match": email_ok,
         "phone_match": phone_ok,
-        "exact": amount_ok and receipt.is_success,
+        "typed_match": typed_ok,
+        "exact": amount_ok and receipt.is_success and email_ok,
     }
 
 

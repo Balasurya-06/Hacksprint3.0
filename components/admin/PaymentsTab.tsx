@@ -6,7 +6,10 @@ import { arrivalText, STAY_BEFORE, STAY_NIGHT_INR, stayNights } from "@/lib/stay
 import { Modal, Notice, type Can, type PaymentRow } from "./shared";
 
 type Filter = "pending" | "verified" | "rejected" | "all";
-type Only = "all" | "stay" | "exact" | "missing";
+type Only = "all" | "stay" | "exact" | "payer" | "missing";
+
+/* The payment itself is right, but the list has another email than the member's: someone must check who paid. */
+const payerToCheck = (r: PaymentRow) => Boolean(r.match.found && r.match.amount_ok && r.match.status_ok && !r.match.email_match);
 
 /* What the payment is for, e.g. "Entry + 4 Feb and 6 Feb (men)". */
 const paidFor = (r: PaymentRow) =>
@@ -22,11 +25,25 @@ function CollegeCheck({ row }: { row: PaymentRow }) {
         <small>{row.case_mismatch_with ? `The list has ${row.case_mismatch_with} (different capital letters)` : row.status === "pending" ? "Upload the latest college list, then check again" : ""}</small>
       </dd>
     );
-  if (m.exact) return <dd className="ok">✓ Matches{!m.email_match && !m.phone_match && <small>Payer in list: {m.payer_name || m.email || m.phone || "no name"}</small>}</dd>;
+  if (m.exact) return <dd className="ok">✓ Matches</dd>;
+  const payer = !m.email_match && (
+    <small>
+      Payer in list: {[m.payer_name, m.email, m.phone].filter(Boolean).join(", ") || "no details"}
+      {m.phone_match ? " (same phone as registered)" : m.typed_match ? " (same as typed with the claim, not as registered)" : ""}
+    </small>
+  );
+  if (payerToCheck(row))
+    return (
+      <dd className={row.status === "pending" ? "warn" : ""}>
+        Check who paid
+        {payer}
+      </dd>
+    );
   return (
     <dd className="bad">
-      {!m.status_ok ? `Payment ${m.status || "not successful"}` : m.nights_paid != null ? `Paid for ${m.nights_paid || "no"} night${m.nights_paid === 1 ? "" : "s"}, chose ${row.stay_dates.length}` : "Wrong amount"}
-      <small>Paid ₹{Number(m.amount ?? 0)}, should be ₹{row.amount_inr}</small>
+      {!m.status_ok ? `Payment ${m.status || "not successful"}` : m.nights_paid != null ? `Paid for ${m.nights_paid || "no"} night${m.nights_paid === 1 ? "" : "s"}, chose ${row.stay_dates.length}` : m.amount == null ? "No amount in the list" : "Wrong amount"}
+      <small>{m.amount == null ? "Should be" : `Paid ₹${Number(m.amount)}, should be`} ₹{row.amount_inr}</small>
+      {payer}
     </dd>
   );
 }
@@ -135,6 +152,7 @@ export default function PaymentsTab({ can }: { can: Can }) {
       if (filter !== "all" && r.status !== filter) return false;
       if (only === "stay" && !r.stay_dates.length) return false;
       if (only === "exact" && !r.match.exact) return false;
+      if (only === "payer" && !payerToCheck(r)) return false;
       if (only === "missing" && r.match.found) return false;
       if (!needle) return true;
       return searchText(r).includes(needle);
@@ -147,7 +165,7 @@ export default function PaymentsTab({ can }: { can: Can }) {
     const question = onlyNights
       ? `Verify ${row.member.name}'s payment for ₹${row.amount_inr - STAY_NIGHT_INR * (row.stay_dates.length - onlyNights.length)}: ${[row.purpose === "entry" ? "entry" : "", onlyNights.length ? `night of ${stayNights(onlyNights)}` : "no accommodation"].filter(Boolean).join(", ")}?\n\nNot approved: night of ${stayNights(row.stay_dates.filter((d) => !onlyNights.includes(d)))}. They'll be emailed about this.`
       : action === "verify"
-        ? `Verify ${row.member.name}'s payment ${row.transaction_id}?\n${paidFor(row)}: ₹${row.amount_inr}${row.match.exact ? "" : "\n\n⚠ This ID is NOT an exact match with the college list. Only continue if you checked it yourself."}\n\n${row.purpose === "entry" ? "Their entry pass will be issued and emailed." : "They'll be emailed that their accommodation is confirmed."}`
+        ? `Verify ${row.member.name}'s payment ${row.transaction_id}?\n${paidFor(row)}: ₹${row.amount_inr}${row.match.exact ? "" : payerToCheck(row) ? "\n\n⚠ The payer's email in the college list is NOT this member's registered email. Someone else may have paid with this ID: ask for the receipt before you continue." : "\n\n⚠ This ID is NOT an exact match with the college list. Only continue if you checked it yourself."}\n\n${row.purpose === "entry" ? "Their entry pass will be issued and emailed." : "They'll be emailed that their accommodation is confirmed."}`
         : `Undo the decision for ${row.transaction_id} and move it back to pending?${row.purpose === "entry" ? " An issued pass will be cancelled." : ""}`;
     if (!window.confirm(question)) return;
     setBusyId(row.id);
@@ -164,7 +182,7 @@ export default function PaymentsTab({ can }: { can: Can }) {
   };
 
   const bulk = async () => {
-    if (!window.confirm(`Verify all ${counts.exact} pending payments that exactly match the college list (ID + the right amount for what they chose + success status)?`)) return;
+    if (!window.confirm(`Verify all ${counts.exact} pending payments that exactly match the college list (ID + the right amount for what they chose + success status + the member's registered email)?`)) return;
     setBulkBusy(true);
     setError("");
     let total = 0;
@@ -202,6 +220,7 @@ export default function PaymentsTab({ can }: { can: Can }) {
           <option value="all">Everyone</option>
           <option value="stay">With accommodation</option>
           <option value="exact">Matches college list</option>
+          <option value="payer">Check who paid</option>
           <option value="missing">Not in college list</option>
         </select>
         {counts.exact > 0 && (

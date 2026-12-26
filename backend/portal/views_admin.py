@@ -600,7 +600,7 @@ def payment_action(request, sub_id: int, action: str):
 @api_view(["POST"])
 @staff_required("payments")
 def verify_exact_matches(request):
-    """Verify every pending claim whose ID is on the college list with the right amount and a success status."""
+    """Verify every pending claim whose ID is on the college list with the right amount, a success status and the member's own email."""
     if read_json(request).get("confirm") is not True:
         raise ApiError("Confirmation missing.")
     pending = list(PaymentSubmission.objects.select_related("member").filter(status=PaymentSubmission.Status.PENDING))

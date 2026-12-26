@@ -61,6 +61,8 @@ export type Match = {
   paid_at?: string;
   email_match?: boolean;
   phone_match?: boolean;
+  /* Matches only what they typed with the claim, which proves nothing by itself. */
+  typed_match?: boolean;
   exact?: boolean;
 };
 

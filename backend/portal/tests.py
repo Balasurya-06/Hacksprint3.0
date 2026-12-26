@@ -210,6 +210,31 @@ class PaymentFlowTests(Base):
         self.assertTrue(EntryPass.objects.filter(member=self.lead).exists())
         self.assertEqual(CollegeReceipt.objects.count(), 2)
 
+    def test_someone_elses_payment_is_never_bulk_verified(self):
+        """Bala saw a payment ID on a screenshot, and typed the payer's details with it."""
+        Member.objects.filter(pk=self.m2.pk).update(phone="9111111111")  # a lead can give a member any phone
+        bala, admin = self.login_member("bala@example.com"), self.login_staff()
+        stolen = {**PAYER, "email": "victim@example.com", "phone": "9111111111", "transaction_id": "pay_STOLEN123456"}
+        self.assertEqual(self.post(bala, "/api/me/payment", stolen).status_code, 200)
+        CollegeReceipt.objects.create(payment_id="pay_STOLEN123456", amount_inr=500, status="captured", email="victim@example.com", phone="9111111111")
+        match = admin.get("/api/admin/payments").json()["payments"][0]["match"]
+        self.assertEqual((match["amount_ok"], match["phone_match"], match["email_match"], match["exact"]), (True, True, False, False))
+        self.assertEqual(self.post(admin, "/api/admin/payments/verify-exact", {"confirm": True}).json()["verified"], 0)
+        self.assertFalse(EntryPass.objects.exists())
+        # An organiser who checked the receipt can still approve it by hand.
+        sub = PaymentSubmission.objects.get()
+        self.assertEqual(self.post(admin, f"/api/admin/payments/{sub.id}/verify", {}).status_code, 200)
+
+    def test_receipt_without_amount_or_email_is_not_a_match(self):
+        arun, admin = self.login_member("arun@example.com"), self.login_staff()
+        self.post(arun, "/api/me/payment", {**PAYER, "transaction_id": "pay_BLANK1234567"})
+        receipt = CollegeReceipt.objects.create(payment_id="pay_BLANK1234567", status="captured", email="arun@example.com")
+        for amount, email, exact in ((None, "arun@example.com", False), (500, "", False), (500, "Arun@Example.com ", True)):
+            receipt.amount_inr, receipt.email = amount, email
+            receipt.save()
+            match = admin.get("/api/admin/payments").json()["payments"][0]["match"]
+            self.assertEqual((match["exact"], match["nights_paid"]), (exact, None), (amount, email))
+
 
 class StayPaymentTests(Base):
     BOTH = ["2027-02-04", "2027-02-06"]
@@ -218,7 +243,7 @@ class StayPaymentTests(Base):
         return self.post(client, "/api/me/payment", {**PAYER, "transaction_id": txn, "stay_arrival": "18:30", **extra})
 
     def upload(self, admin, *rows):
-        text = "Payment ID,Amount,Status\n" + "\n".join(f"{t},{a},captured" for t, a in rows)
+        text = "Payment ID,Amount,Status,Email\n" + "\n".join(f"{t},{a},captured,arun@example.com" for t, a in rows)
         return admin.post("/api/admin/receipts/import", {"file": SimpleUploadedFile("c.csv", text.encode(), "text/csv")})
 
     def test_amounts_follow_the_chosen_nights(self):
@@ -296,7 +321,8 @@ class StayPaymentTests(Base):
         admin.post("/api/admin/receipts/import", {"file": SimpleUploadedFile("c.csv", csv_bytes, "text/csv")})
         row = admin.get("/api/admin/payments").json()["payments"][0]
         self.assertEqual(row["payer"]["department"], "CSE")
-        self.assertTrue(row["match"]["email_match"] and row["match"]["phone_match"])
+        match = row["match"]
+        self.assertEqual((match["typed_match"], match["email_match"], match["phone_match"], match["exact"]), (True, False, False, False))
 
     def test_bad_choices(self):
         arun = self.login_member("arun@example.com")

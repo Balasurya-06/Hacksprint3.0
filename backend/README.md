@@ -109,7 +109,7 @@ the same `EMAIL_*` variables.
 - [ ] Add coordinators (e.g. "Payment verifier" preset = payments + receipts) under **Coordinators**.
 - [ ] Do one real ₹500 payment yourselves end to end before announcing.
 - [ ] **Overview → Email invitations**, then post the `/results` link on WhatsApp / Instagram / communities.
-- [ ] Every day: upload the college report → **Verify payments** → verify exact matches, reject what isn't there after 24 h. The expected amount follows what each person chose: ₹500 entry, ₹850 with one night, ₹1200 with both, or ₹350 / ₹700 for accommodation added later. If someone chose 2 nights but paid for 1, use **Verify, 4 Feb only** or **Verify, 6 Feb only**. **Accommodation** lists who paid for which night.
+- [ ] Every day: upload the college report → **Verify payments** → verify exact matches (ID, amount, status and the member's registered email), look at **Check who paid** by hand (ask for the receipt: anyone can copy a payment ID from a screenshot), reject what isn't there after 24 h. The expected amount follows what each person chose: ₹500 entry, ₹850 with one night, ₹1200 with both, or ₹350 / ₹700 for accommodation added later. If someone chose 2 nights but paid for 1, use **Verify, 4 Feb only** or **Verify, 6 Feb only**. **Accommodation** lists who paid for which night.
 - [ ] Event day: switch on **Open gate check-in**, volunteers log in on phones at `/admin` → Gate check-in (works on iPhone and Android).
 - [ ] Take a database backup (your Postgres provider's snapshot) every evening and before the event.
 
