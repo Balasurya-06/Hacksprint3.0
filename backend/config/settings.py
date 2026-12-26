@@ -221,10 +221,12 @@ else:
 # Without them emails still go out, straight from the database table.
 HS_REDIS_URL = env("KV_REST_API_URL")
 HS_REDIS_TOKEN = env("KV_REST_API_TOKEN")
-# Gmail stops an account at about 500 emails a day. Invitations pause once this many emails (of any kind) went out in
+# Brevo's free plan sends 300 emails a day. Invitations pause once this many emails (of any kind) went out in
 # 24 hours, so login codes and pass notices can still be delivered. 0 = never pause (for a paid mail service).
-HS_MAIL_BULK_STOP_AT = env_int("MAIL_BULK_STOP_AT", 300)
+HS_MAIL_BULK_STOP_AT = env_int("MAIL_BULK_STOP_AT", 120)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "HackSprint 3.0 <no-reply@hacksprint.tech>")
+# no-reply@hacksprint.tech has no mailbox, and our emails invite people to reply: answers go here.
+HS_REPLY_TO = env("EMAIL_REPLY_TO", "hacksprint.official@gmail.com")
 
 # The built-in Django admin is OFF by default; the organiser dashboard on the
 # website covers day-to-day work. Turn it on only for emergency data fixes.

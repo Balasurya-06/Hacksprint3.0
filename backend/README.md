@@ -110,16 +110,28 @@ about once a minute while the site is in use, and daily by cron (`/api/cron/mail
 website project). Failures are retried for about 18 hours. If Redis is down, the worker reads the database instead.
 **Overview → Emails** shows what is waiting, sent and failed, with a retry button.
 
-`MAIL_BULK_STOP_AT` (300): invitations pause after this many emails in 24 hours, so login codes still fit under the
-mail account's daily limit. Set 0 if your mail service has no such limit.
+`MAIL_BULK_STOP_AT` (120): invitations pause after this many emails of any kind in 24 hours, so login codes still fit under
+the mail service's daily limit. Set 0 if yours has no such limit.
 
-Login codes, invitations and pass notices are emailed, so email must work. With Gmail SMTP, `DEFAULT_FROM_EMAIL`
-must use that same Gmail address; a `@hacksprint.tech` sender is blocked until the domain has SPF and DKIM. With a Gmail account, turn on
-2-step verification and create an **App Password** (never use the real password).
-**Gmail sends at most ~500 emails a day.** 80 teams ≈ 400 people × (invite + login code + pass
-notice) is far more than that, and nobody can log in for the first time without their code. Before inviting everyone, use a
-transactional email service with SMTP (Amazon SES, Brevo, Mailgun, Zoho ZeptoMail) via
-the same `EMAIL_*` variables.
+We send through **Brevo** (free plan: 300 emails a day) from our own domain. Any other SMTP service works with the same
+variables. Set them on the backend project:
+
+```
+EMAIL_HOST=smtp-relay.brevo.com
+EMAIL_PORT=587
+EMAIL_HOST_USER=<SMTP login from Brevo → SMTP & API>
+EMAIL_HOST_PASSWORD=<SMTP key from the same page, not an API key>
+DEFAULT_FROM_EMAIL=HackSprint 3.0 <no-reply@hacksprint.tech>
+EMAIL_REPLY_TO=hacksprint.official@gmail.com
+```
+
+`hacksprint.tech` must first be verified in Brevo with the DNS records it shows (DKIM, DMARC). Don't send through a Gmail
+account: Gmail blocked our mail for missing DKIM (error 5.7.30), and "sent" in the console only means the mail server accepted it. Look for bounces in Brevo's logs.
+
+Test the settings with `python manage.py sendtestemail you@example.com`.
+
+80 teams ≈ 400 people, and nobody can log in for the first time without their emailed code. Instead of inviting everyone
+by email, share the `/portal` link on WhatsApp in batches of 20–30 teams a day.
 
 ## Go-live checklist
 

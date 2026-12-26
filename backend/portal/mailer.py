@@ -14,6 +14,7 @@ only when the mail server accepted it. If a worker dies, Redis is down or the se
 
 import hashlib
 import logging
+import re
 import secrets
 import smtplib
 import threading
@@ -37,7 +38,7 @@ Kind, Status = OutboxEmail.Kind, OutboxEmail.Status
 RUN_SECONDS = 8  # stays inside the shortest limit a serverless host gives a request
 LEASE = timedelta(minutes=2)  # an email a worker took but never finished is free again after this
 MAX_ATTEMPTS = 24  # with the waits below, about 18 hours of trying
-MAX_WORKERS = 3  # Gmail refuses many logins at once
+MAX_WORKERS = 3  # mail servers refuse many logins at once
 QUOTA_WAIT = timedelta(minutes=30)
 
 queued_in_request = threading.local()  # read by the middleware, so the website knows to start the worker
@@ -170,8 +171,16 @@ def _lease(email_id: int) -> OutboxEmail | None:
     return email
 
 
+# "Daily user sending limit exceeded", "sending quota reached", "not enough credits"… Mail services word it differently.
+# It must not match a limit of the recipient's own mailbox ("over quota") or of one message ("size limit").
+_QUOTA = re.compile(
+    r"\b5\.4\.5\b|\b(daily|hourly|monthly|sending)\b.{0,30}\b(limit|quota)|\b(not enough|insufficient|no more|out of)\b.{0,20}\bcredits?\b",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
 def _is_quota(text: str) -> bool:
-    return "5.4.5" in text or "sending limit" in text.lower() or "sending quota" in text.lower()
+    return bool(_QUOTA.search(text))
 
 
 def _smtp_problem(exc: Exception) -> tuple[int, str]:
@@ -229,7 +238,9 @@ def run(seconds: float = RUN_SECONDS) -> dict:
                 if connection is None:
                     connection = get_connection()
                     connection.open()  # one login for the whole run
-                EmailMessage(email.subject, email.body, settings.DEFAULT_FROM_EMAIL, [email.to], connection=connection).send()
+                EmailMessage(
+                    email.subject, email.body, settings.DEFAULT_FROM_EMAIL, [email.to], reply_to=[settings.HS_REPLY_TO], connection=connection
+                ).send()
             except Exception as exc:
                 _close(connection)
                 connection = None
