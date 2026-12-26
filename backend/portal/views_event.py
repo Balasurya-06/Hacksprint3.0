@@ -19,6 +19,7 @@ from .models import (
     FirstRoundCertificate,
     MealServed,
     Member,
+    MemberChange,
     PaymentSubmission,
     SiteConfig,
     StayRequest,
@@ -338,12 +339,14 @@ def event_config(request):
 def backup(request):
     """Everything the organisers entered, in Django's own format. `manage.py loaddata` restores it into a
     database that still has the same staff accounts. Contains no passwords, but does contain private notes."""
-    models = [SiteConfig, EventConfig, Team, Member, PaymentSubmission, CollegeReceipt, EntryPass, StayRequest, MealServed, Feedback, Certificate, FirstRoundCertificate, AuditLog]
+    models = [SiteConfig, EventConfig, Team, Member, PaymentSubmission, MemberChange, CollegeReceipt, EntryPass, StayRequest, MealServed, Feedback, Certificate, FirstRoundCertificate, AuditLog]
     tables = connection.introspection.table_names()  # a backup must still work while a migration is pending
     models = [m for m in models if m._meta.db_table in tables]
     audit(request, "backup_downloaded", "")
     rows = [obj for model in models for obj in model.objects.order_by("pk").iterator()]
-    response = HttpResponse(serializers.serialize("json", rows), content_type="application/json")
+    # Without the password hashes: after a restore, participants choose a password again.
+    fields = {f.name for model in models for f in model._meta.get_fields()} - {"password_hash"}
+    response = HttpResponse(serializers.serialize("json", rows, fields=fields), content_type="application/json")
     stamp = timezone.localtime().strftime("%Y-%m-%d-%H%M")
     response["Content-Disposition"] = f'attachment; filename="hacksprint-backup-{stamp}.json"'
     return response
