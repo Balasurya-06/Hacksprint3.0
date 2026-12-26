@@ -432,3 +432,10 @@ body:has(.ops-app) .site-main { min-height: 100vh; }
   .ops-pay-foot .ops-actions { width: 100%; }
   .ops-pay-foot .ops-actions .ops-btn { flex: 1 1 auto; }
 }
+.ops-choice-more { display: grid; gap: 14px; margin-left: 14px; padding: 6px 0 10px 16px; border-left: 2px solid var(--red); }
+.ops-choice-more fieldset { margin: 0; padding: 0; border: 0; }
+.ops-choice-more legend { margin-bottom: 8px; font-weight: 700; }
+.ops-choice-more p { margin: 0; }
+.ops-choice-more .ops-check { padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; }
+.ops-choice-total { display: flex; align-items: baseline; justify-content: space-between; margin: 0; padding: 10px 16px 0; }
+.ops-choice-total b { font-size: 1.4rem; }

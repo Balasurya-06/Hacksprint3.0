@@ -698,7 +698,7 @@ function PaymentPanel({ dash, setDash, purpose, taken = [] }: { dash: Dashboard;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); // 2026-12-26, always in Indian time
-  const total = fee + STAY_NIGHT_INR * (stay.dates?.length ?? 0);
+  const total = fee + STAY_NIGHT_INR * stay.days;
 
   if (entry && me.payment_status === "pending" && sub) {
     return (
@@ -767,7 +767,7 @@ function PaymentPanel({ dash, setDash, purpose, taken = [] }: { dash: Dashboard;
           )}
           <li>
             <Icon name="home" />
-            <span><b>Accommodation, {entry ? "only if you need it" : "per person"}:</b> 1 night ₹{STAY_NIGHT_INR}{taken.length === 0 && <>, 2 nights ₹{STAY_NIGHT_INR * 2}</>}. Only the nights of 4 and 6 February.</span>
+            <span><b>Accommodation, {entry ? "only if you need it" : "per person"}:</b> 1 day ₹{STAY_NIGHT_INR}{taken.length === 0 && <>, 2 days ₹{STAY_NIGHT_INR * 2}</>}. Only the nights of 4 and 6 February.</span>
           </li>
         </ul>
         {payment_url && (
@@ -787,7 +787,7 @@ function PaymentPanel({ dash, setDash, purpose, taken = [] }: { dash: Dashboard;
 
         <p className="ops-legend">What did you pay for?</p>
         <StayPicker value={stay} fee={fee} taken={taken} onChange={(c) => { setStay(c); setConfirm(false); }} />
-        <p className="ops-muted" style={{ margin: 0 }}>Choose only what you paid for. If you choose 2 nights but paid for 1, only 1 night is approved.</p>
+        <p className="ops-muted" style={{ margin: 0 }}>Tick the same items you ticked on the college page. We check this with the college: if you tick 2 days but paid for 1 day (₹{STAY_NIGHT_INR}), only 1 day is approved.</p>
 
         <p className="ops-legend">Your payment</p>
         <div className="ops-row">

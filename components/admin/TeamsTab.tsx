@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import StayPicker, { NO_CHOICE, stayBody, type StayChoice } from "@/components/ops/StayPicker";
+import StayPicker, { NO_CHOICE, stayBody, stayReady, type StayChoice } from "@/components/ops/StayPicker";
 import { FINALE_FEE_INR } from "@/lib/fee";
 import { api, errorText, formatDate } from "@/lib/api";
 import { Modal, Notice, PayBadge, TeamBadge, type AdminMember, type AdminTeam, type Can, type TeamStatus } from "./shared";
@@ -421,7 +421,7 @@ function RecordModal({ member, purpose, fee, onClose, onSaved }: { member: Admin
   const [txn, setTxn] = useState("");
   const [note, setNote] = useState("");
   const [stay, setStay] = useState<StayChoice>(NO_CHOICE);
-  const ready = stay.dates !== null && (!stay.dates.length || stay.room !== "");
+  const ready = stayReady(stay) && (purpose === "entry" || stay.days > 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submit = async (e: FormEvent) => {
