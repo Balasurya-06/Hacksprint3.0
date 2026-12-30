@@ -93,7 +93,7 @@ export default function SettingsTab() {
         <div className="ops-card ops-form">
           <h2 className="ops-h2">Switches</h2>
           {toggle("payments_open", "Accept payments", "Lets shortlisted members submit transaction IDs. Closes automatically after the deadline.")}
-          {toggle("team_edits_open", "Allow team leads to edit members", "Off by default: participants are told not to change members without your permission. Turn on briefly only when you've approved changes (or edit members yourself under Teams). Closes at the deadline.")}
+          {toggle("team_edits_open", "Allow team leads to change their team", "Leads can add members (up to 5 in a team) and ask to edit or remove them. Every edit and removal waits for an admin under Member changes. Closes at the deadline.")}
           {toggle("checkin_open", "Open gate check-in for coordinators", "The admin can always check people in; coordinators with the check-in permission only when this is on.")}
           <div className="ops-row">
             {text("payment_deadline", "Payment deadline", { type: "datetime-local" })}
@@ -110,7 +110,7 @@ export default function SettingsTab() {
           <h2 className="ops-h2">College payment link</h2>
           {text("payment_link", "Payment page URL (https)", { type: "url", required: true })}
           <p className="ops-small">
-            Participants see exactly this address as the only official link, for both the entry fee and accommodation. They open it, fill in their details and pay there, then submit the same details and their payment ID.
+            Participants see exactly this address, and a QR code of it, as the only official link, for both the entry fee and accommodation. They open it, fill in their details and pay there, then submit the same details and their payment ID.
           </p>
           {cfg.payment_link && (
             <a className="ops-btn ops-btn--sm" href={cfg.payment_link} target="_blank" rel="noopener noreferrer">

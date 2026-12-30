@@ -1,19 +1,15 @@
 """Business rules in one place, so participant and organiser views can't drift apart."""
 
 import hmac
-import logging
 import re
 
 from django.conf import settings
-from django.core.mail import EmailMessage, get_connection
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from .models import CollegeReceipt, EntryPass, Member, PaymentSubmission, SiteConfig, Team
+from .mailer import queue_mail, queue_many
+from .models import CollegeReceipt, EntryPass, Member, MemberChange, OutboxEmail, PaymentSubmission, SiteConfig, Team, new_pass_code
 from .security import ApiError
-
-log = logging.getLogger(__name__)
-
 
 # ── Serialisers ────────────────────────────────────────────────────────
 def iso(dt):
@@ -27,6 +23,7 @@ def member_public(m: Member, *, include_contact=True) -> dict:
         "is_leader": m.is_leader,
         "payment_status": m.payment_status,
         "can_be_changed": m.can_be_changed,
+        "account_ready": m.account_ready,
     }
     if include_contact:
         data.update({"email": m.email, "phone": m.phone, "college": m.college})
@@ -118,7 +115,7 @@ def results_payload(cfg: SiteConfig, *, preview: bool = False) -> dict:
     }
 
 
-# ── Login passwords (shared, set in the environment) ───────────────────
+# ── Shared passwords (set in the environment) ──────────────────────────
 def _same_password(given: str, expected: str) -> bool:
     return bool(expected) and hmac.compare_digest(given.encode(), expected.encode())
 
@@ -184,6 +181,7 @@ def submit_payment(member: Member, txn: str, paid_on, payer: dict, purpose: str 
     return sub
 
 
+@transaction.atomic  # the email is saved with the decision, or neither is
 def verify_submission(sub_id: int, staff_user, note: str = "", only_nights: list[str] | None = None) -> PaymentSubmission:
     """`only_nights`: approve just these of the chosen nights, when someone paid for fewer than they chose."""
     dropped = []
@@ -229,14 +227,14 @@ def verify_submission(sub_id: int, staff_user, note: str = "", only_nights: list
             "NOT approved. If you still need it, pay for it and submit that payment ID under Accommodation in the portal.\n\n"
         )
     if sub.purpose == PaymentSubmission.Purpose.STAY:
-        send_mail_safe(
+        queue_mail(
             member.email,
             "Accommodation payment verified: HackSprint 3.0",
             f"Hi {member.name},\n\nYour accommodation payment (transaction {sub.transaction_id}) has been verified.\n\n"
             f"{stay}— Team HackSprint 3.0",
         )
         return sub
-    send_mail_safe(
+    queue_mail(
         member.email,
         "Payment verified: your HackSprint 3.0 entry pass is ready",
         f"Hi {member.name},\n\nYour payment (transaction {sub.transaction_id}) for team "
@@ -248,6 +246,7 @@ def verify_submission(sub_id: int, staff_user, note: str = "", only_nights: list
     return sub
 
 
+@transaction.atomic
 def reject_submission(sub_id: int, staff_user, reason: str) -> PaymentSubmission:
     with transaction.atomic():
         sub = PaymentSubmission.objects.select_for_update().select_related("member", "member__team").filter(pk=sub_id).first()
@@ -264,7 +263,7 @@ def reject_submission(sub_id: int, staff_user, reason: str) -> PaymentSubmission
         if sub.purpose == PaymentSubmission.Purpose.ENTRY:
             member.payment_status = Member.PayStatus.REJECTED
             member.save(update_fields=["payment_status", "updated_at"])
-    send_mail_safe(
+    queue_mail(
         member.email,
         "HackSprint 3.0: we couldn't verify your payment",
         f"Hi {member.name},\n\nWe couldn't verify the transaction ID {sub.transaction_id} you submitted.\n"
@@ -311,15 +310,20 @@ def receipt_match(sub: PaymentSubmission, receipt: CollegeReceipt | None) -> dic
     """How well a submitted transaction ID lines up with the college's list."""
     if receipt is None:
         return {"found": False}
-    amount_ok = receipt.amount_inr is None or receipt.amount_inr == sub.amount_inr
-    # They may have typed another email or phone on the college page than the one they registered with.
+    amount_ok = receipt.amount_inr is not None and receipt.amount_inr == sub.amount_inr
+    # Knowing a transaction ID doesn't prove you paid it: it's on every screenshot of the receipt. Only the registered
+    # email counts as proof, because its owner confirmed it with a code. The phone (a team lead can type any number for a
+    # member they add) and the details typed with the claim are only hints for the organiser who checks it by hand.
     payer = sub.payer_details or {}
-    email_ok = bool(receipt.email) and receipt.email.strip().lower() in (sub.member.email, payer.get("email"))
-    phones = {p[-10:] for p in (sub.member.phone, payer.get("phone"), payer.get("phone2")) if p}
-    phone_ok = bool(receipt.phone) and receipt.phone[-10:] in phones
+    email, phone = receipt.email.strip().lower(), re.sub(r"\D", "", receipt.phone)[-10:]
+    email_ok = bool(email) and email == sub.member.email
+    phone_ok = len(phone) == 10 and phone == sub.member.phone[-10:]
+    typed_ok = (bool(email) and email == payer.get("email")) or (
+        len(phone) == 10 and phone in {(payer.get(k) or "")[-10:] for k in ("phone", "phone2")}
+    )
     # Paid for fewer nights than chosen? Then this is how many nights the money covers.
     nights_paid = None
-    if not amount_ok and receipt.is_success:
+    if receipt.amount_inr is not None and not amount_ok and receipt.is_success:
         extra = receipt.amount_inr - (sub.amount_inr - STAY_NIGHT_INR * len(sub.nights))
         least = 0 if sub.purpose == PaymentSubmission.Purpose.ENTRY else STAY_NIGHT_INR
         if extra >= least and extra % STAY_NIGHT_INR == 0 and extra // STAY_NIGHT_INR < len(sub.nights):
@@ -338,24 +342,25 @@ def receipt_match(sub: PaymentSubmission, receipt: CollegeReceipt | None) -> dic
         "paid_at": receipt.paid_at,
         "email_match": email_ok,
         "phone_match": phone_ok,
-        "exact": amount_ok and receipt.is_success,
+        "typed_match": typed_ok,
+        "exact": amount_ok and receipt.is_success and email_ok,
     }
 
 
-# ── Email ──────────────────────────────────────────────────────────────
-def send_mail_safe(to: str, subject: str, body: str) -> bool:
-    try:
-        EmailMessage(subject, body, settings.DEFAULT_FROM_EMAIL, [to]).send(fail_silently=False)
-        return True
-    except Exception:  # SMTP down, bad address, etc.
-        log.exception("Email to %s failed", to)
-        return False
+# ── Invitations ────────────────────────────────────────────────────────
+def _login_steps(m: Member) -> str:
+    return (
+        f"1. Go to {settings.SITE_URL}/portal and choose \"First time here?\"\n"
+        f"2. Enter this email address ({m.email}). We email you a 6-digit code: type it in and choose your own password.\n"
+        "   Next time, log in with this email and that password. Every member has their own login: don't share it.\n"
+    )
 
 
-def send_invites(members) -> tuple[int, int]:
+def send_invites(members) -> int:
+    """Queue the shortlist email for these members. → how many"""
     cfg = SiteConfig.load()
     deadline = timezone.localtime(cfg.payment_deadline).strftime("%d %b %Y, %I:%M %p") if cfg.payment_deadline else "the deadline announced"
-    messages, sent_ids = [], []
+    emails = []
     for m in members:
         body = (
             f"Hi {m.name},\n\nCongratulations! Your team {m.team.name} ({m.team.code}) has been shortlisted "
@@ -366,9 +371,7 @@ def send_invites(members) -> tuple[int, int]:
             f"If you don't need it, pay only the entry fee.\n\n"
             f"The event runs from 8 AM on 5 February to 8 PM on 6 February. You must stay in the event hall for the whole "
             f"event: you can't go to the accommodation or leave the college during it.\n\n"
-            f"1. Go to {settings.SITE_URL}/portal\n"
-            f"2. Log in with this email address ({m.email}) and the participant password.\n"
-            f"   Password: {settings.HS_PARTICIPANT_PASSWORD}\n"
+            f"{_login_steps(m)}"
             f"3. Open the college's official Razorpay link from the payment page there, fill in your details and pay.\n"
             f"4. Come back and fill in the same details there with your payment ID, and choose your accommodation nights if you paid for any.\n"
             f"5. After we verify it with the college's payment records, your entry pass unlocks.\n\n"
@@ -376,15 +379,152 @@ def send_invites(members) -> tuple[int, int]:
             f"or number shared anywhere else.\n\n"
             f"Please complete it before {deadline}.\n\n— Team HackSprint 3.0"
         )
-        messages.append(EmailMessage(f"Shortlisted! Pay your HackSprint 3.0 final-round fee ({m.team.code})", body, settings.DEFAULT_FROM_EMAIL, [m.email]))
-        sent_ids.append(m.id)
-    if not messages:
-        return 0, 0
+        emails.append(OutboxEmail(to=m.email, subject=f"Shortlisted! Pay your HackSprint 3.0 final-round fee ({m.team.code})", body=body, kind=OutboxEmail.Kind.BULK))
+    with transaction.atomic():
+        Member.objects.filter(id__in=[m.id for m in members]).update(invited_at=timezone.now())
+        queue_many(emails)
+    return len(emails)
+
+
+def welcome_member(m: Member, added_by: str) -> None:
+    """For someone the team lead added, or who took over a seat: how to log in and pay."""
+    queue_mail(
+        m.email,
+        f"You're in team {m.team.name} for HackSprint 3.0: set up your login",
+        f"Hi {m.name},\n\n{added_by} added you to team {m.team.name} ({m.team.code}) for the HackSprint 3.0 final round.\n\n"
+        f"{_login_steps(m)}"
+        "3. Pay your own entry fee from the payment page there and submit your payment ID. Your entry pass unlocks after we verify it.\n\n"
+        "Don't know this team? Ignore this email, or reply to tell us.\n\n— Team HackSprint 3.0",
+    )
+    Member.objects.filter(pk=m.pk).update(invited_at=timezone.now())
+
+
+# ── Member changes (a lead asks, an admin decides) ─────────────────────
+MEMBER_FIELDS = ("name", "email", "phone", "college")
+
+
+def apply_member_edit(m: Member, fields: dict) -> bool:
+    """Change a member's details. Call with the row locked. → True when the email changed.
+    A new email means a new person may have this seat: they verify it and choose a password themselves, and nothing
+    private or printed by the previous person keeps working."""
+    new_email = "email" in fields and fields["email"] != m.email
+    if new_email:
+        pass_ = EntryPass.objects.filter(member=m).first()
+        if pass_ and pass_.checked_in_at:
+            raise ApiError("This member has already checked in at the venue, so their email can't change.", 409)
+        if pass_:
+            pass_.code = new_pass_code()
+            pass_.save(update_fields=["code"])
+        m.session_version += 1
+        m.password_hash = ""
+        m.email_verified_at = m.invited_at = m.last_login_at = None
+        m.medical_note, m.medical_updated_at = "", None
+    for k, v in fields.items():
+        setattr(m, k, v)
     try:
-        with get_connection() as conn:
-            sent = conn.send_messages(messages) or 0
-    except Exception:
-        log.exception("Bulk invite send failed")
-        raise ApiError("The mail server refused the batch. Check the email settings and try again.", 503)
-    Member.objects.filter(id__in=sent_ids[:sent]).update(invited_at=timezone.now())
-    return sent, len(messages) - sent
+        with transaction.atomic():
+            m.save()
+    except IntegrityError:
+        raise ApiError("That email is already registered to another participant.", 409)
+    return new_email
+
+
+def check_removable(m: Member) -> None:
+    if m.is_leader:
+        raise ApiError("The team lead can't be removed. The organisers must choose another lead first.", 409)
+    if m.submissions.exclude(status=PaymentSubmission.Status.REJECTED).exists():
+        raise ApiError(f"{m.name} has already submitted a payment, so they can't be removed. Contact the organisers.", 409)
+
+
+def change_dict(c: MemberChange) -> dict:
+    return {
+        "id": c.id,
+        "member_id": c.member_id,
+        "kind": c.kind,
+        "before": c.before,
+        "after": c.after,
+        "reason": c.reason,
+        "status": c.status,
+        "review_note": c.review_note,
+        "created_at": iso(c.created_at),
+        "reviewed_at": iso(c.reviewed_at),
+    }
+
+
+def request_change(lead: Member, member_id: int, kind: str, fields: dict, reason: str) -> MemberChange:
+    with transaction.atomic():
+        m = Member.objects.select_for_update().filter(pk=member_id, team_id=lead.team_id).first()
+        if m is None:
+            raise ApiError("Member not found in your team.", 404)
+        after = {}
+        if kind == MemberChange.Kind.REMOVE:
+            check_removable(m)
+        else:
+            after = {k: fields[k] for k in MEMBER_FIELDS if fields[k] != getattr(m, k)}
+            if not after:
+                raise ApiError("Nothing was changed.")
+            if "email" in after:
+                if m.is_leader:
+                    raise ApiError("The team lead's email can only be changed by the organisers.", 409)
+                if Member.objects.filter(email=after["email"]).exists():
+                    raise ApiError("That email is already registered to another participant.", 409)
+        before = {k: getattr(m, k) for k in MEMBER_FIELDS}
+        try:
+            with transaction.atomic():
+                change = MemberChange.objects.create(team_id=lead.team_id, member=m, kind=kind, before=before, after=after, reason=reason, requested_by=lead)
+        except IntegrityError:
+            raise ApiError(f"A change for {m.name} is already waiting for review. Cancel it first to ask for something else.", 409)
+        what = "remove" if kind == MemberChange.Kind.REMOVE else "edit"
+        for admin in settings.HS_ADMIN_EMAILS:
+            queue_mail(
+                admin,
+                f"Review needed: {lead.team.code} wants to {what} a member",
+                f"{lead.name}, lead of {lead.team.name} ({lead.team.code}), asked to {what} {m.name} ({m.email}).\n"
+                + "".join(f"  {k}: {before[k] or '-'} -> {v or '-'}\n" for k, v in after.items())
+                + f"Reason: {reason}\n\nNothing changes until you decide: {settings.SITE_URL}/admin → Member changes",
+            )
+    return change
+
+
+def review_change(change_id: int, approve: bool, staff_user, note: str) -> MemberChange:
+    with transaction.atomic():
+        c = MemberChange.objects.select_for_update().filter(pk=change_id).first()
+        if c is None:
+            raise ApiError("Request not found.", 404)
+        if c.status != MemberChange.Status.PENDING:
+            raise ApiError(f"This request is already {c.status}.", 409)
+        team, name = c.team, c.before.get("name", "the member")
+        removing = c.kind == MemberChange.Kind.REMOVE
+        if approve:
+            m = Member.objects.select_for_update().filter(pk=c.member_id, team_id=c.team_id).first()
+            if m is None:
+                raise ApiError("This member is no longer in the team. Reject the request to close it.", 409)
+            if removing:
+                check_removable(m)  # they may have paid, or become the lead, since the request
+                m.delete()
+                c.member = None
+                queue_mail(
+                    m.email,
+                    f"You were removed from team {team.name} (HackSprint 3.0)",
+                    f"Hi {m.name},\n\nYour team lead asked us to remove you from {team.name} ({team.code}), and the organisers approved it. "
+                    "Your portal login no longer works.\n\nThink this is a mistake? Reply to this email.\n\n— Team HackSprint 3.0",
+                )
+            else:
+                if m.is_leader and "email" in c.after:
+                    raise ApiError("This member is the team lead now. Change the lead's email under Teams & members.", 409)
+                if apply_member_edit(m, c.after):
+                    welcome_member(m, "Your team lead")
+        c.status = MemberChange.Status.APPROVED if approve else MemberChange.Status.REJECTED
+        c.reviewed_by, c.reviewed_at, c.review_note = staff_user, timezone.now(), note
+        c.save()
+        lead = team.members.filter(is_leader=True).first()
+        if lead:
+            what = f"remove {name}" if removing else f"edit {name}'s details"
+            queue_mail(
+                lead.email,
+                f"Your request to {what} was {c.status}",
+                f"Hi {lead.name},\n\nThe organisers {c.status} your request to {what} in {team.name} ({team.code}).\n"
+                + (f"Note: {note}\n" if note else "")
+                + f"\nSee your team: {settings.SITE_URL}/portal\n\n— Team HackSprint 3.0",
+            )
+    return c

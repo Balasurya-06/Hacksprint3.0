@@ -21,6 +21,7 @@ class TeamAdmin(admin.ModelAdmin):
 
 @admin.register(Member)
 class MemberAdmin(admin.ModelAdmin):
+    exclude = ("password_hash",)
     list_display = ("name", "email", "team", "is_leader", "payment_status")
     list_filter = ("payment_status", "is_leader")
     search_fields = ("name", "email", "phone", "team__code", "team__name")

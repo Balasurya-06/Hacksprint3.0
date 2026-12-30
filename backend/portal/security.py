@@ -151,7 +151,7 @@ def current_member(request) -> Member | None:
         request.session.pop("member_id", None)
         request.session.pop("member_ver", None)
         return None
-    if member.team.status != member.team.Status.SHORTLISTED:
+    if member.team.status != member.team.Status.SHORTLISTED or not member.account_ready:
         return None
     return member
 

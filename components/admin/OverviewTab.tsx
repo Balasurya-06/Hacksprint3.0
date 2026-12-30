@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
+import MailCard from "./MailCard";
 import ResultsCard from "./ResultsCard";
 import { Notice, type Can } from "./shared";
 
 type Stats = {
   teams: { shortlisted: number; waitlist: number; withdrawn: number; fully_paid: number };
-  members: { total: number; unpaid: number; pending: number; verified: number; rejected: number; invited: number; logged_in: number };
+  members: { total: number; unpaid: number; pending: number; verified: number; rejected: number; invited: number; logged_in: number; account_ready: number };
+  changes_waiting: number;
   collected_inr: number;
   expected_inr: number;
   receipts: number;
@@ -34,17 +36,11 @@ export default function OverviewTab({ go, can }: { go: (tab: string) => void; ca
     if (!window.confirm(`Email the shortlist invitation to ${n} member(s) who haven't been emailed yet?`)) return;
     setSending(true);
     setError("");
-    let total = 0;
     try {
-      for (let round = 0; round < 30; round++) {
-        const r = await api<{ sent: number; failed: number; remaining: number }>("admin/invites", { body: { scope: "uninvited" } });
-        total += r.sent;
-        setMsg(`Sent ${total} so far…`);
-        if (r.remaining === 0 || r.sent === 0) break;
-      }
-      setMsg(`Invitations sent to ${total} member(s).`);
+      const r = await api<{ queued: number }>("admin/invites", { body: { scope: "uninvited" } });
+      setMsg(`${r.queued} invitation(s) queued. They go out in the background: you can close this page.`);
     } catch (e) {
-      setError(`${errorText(e)} (${total} sent before the error)`);
+      setError(errorText(e));
     } finally {
       setSending(false);
       load();
@@ -60,6 +56,12 @@ export default function OverviewTab({ go, can }: { go: (tab: string) => void; ca
       {msg && <Notice kind="ok" onClose={() => setMsg("")}>{msg}</Notice>}
       {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
 
+      {can(null) && s.changes_waiting > 0 && (
+        <Notice kind="warn">
+          {s.changes_waiting} member change(s) from team leads are waiting for your review.{" "}
+          <button className="ops-link" onClick={() => go("changes")}>Review them</button>
+        </Notice>
+      )}
       {can(null) && <ResultsCard onTeamsAdded={load} />}
 
       <div className="ops-grid ops-grid--stats" style={{ marginBottom: 18 }}>
@@ -82,6 +84,7 @@ export default function OverviewTab({ go, can }: { go: (tab: string) => void; ca
           <div className="ops-progress"><i style={{ width: `${pct}%` }} /></div>
           <dl className="ops-kv" style={{ marginTop: 16 }}>
             <dt>Invited</dt><dd>{s.members.invited} / {s.members.total}</dd>
+            <dt>Verified</dt><dd>{s.members.account_ready} / {s.members.total} verified their email and set a password</dd>
             <dt>Logged in</dt><dd>{s.members.logged_in} / {s.members.total}</dd>
             <dt>College list</dt><dd>{s.receipts} payments imported</dd>
             <dt>Passes</dt><dd>{s.passes} issued · {s.checked_in} checked in</dd>
@@ -90,7 +93,7 @@ export default function OverviewTab({ go, can }: { go: (tab: string) => void; ca
             {can("payments") && <button className="ops-btn ops-btn--primary" onClick={() => go("payments")}>Verify payments ({s.members.pending})</button>}
             {can("emails") && (
               <button className="ops-btn" onClick={sendInvites} disabled={sending || s.members.invited >= s.members.total}>
-                {sending ? "Sending…" : "Email invitations"}
+                {sending ? "Queueing…" : "Email invitations"}
               </button>
             )}
             {can("export") && <a className="ops-btn" href="/api/admin/export/members.csv">Export CSV</a>}
@@ -108,6 +111,7 @@ export default function OverviewTab({ go, can }: { go: (tab: string) => void; ca
             <li>Verified members get their pass by email automatically.</li>
           </ol>
         </div>
+        {can("emails") && <MailCard refreshKey={s} />}
       </div>
     </>
   );

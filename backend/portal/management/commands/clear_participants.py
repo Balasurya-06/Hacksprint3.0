@@ -22,13 +22,15 @@ from portal.models import (
     LoginCode,
     MealServed,
     Member,
+    MemberChange,
+    OutboxEmail,
     PaymentSubmission,
     StayRequest,
     Team,
 )
 
 # Parents first, so the backup can be restored with `manage.py loaddata <file>`.
-MODELS = [Team, Member, PaymentSubmission, CollegeReceipt, EntryPass, StayRequest, MealServed, Feedback, Certificate, FirstRoundCertificate, LoginCode]
+MODELS = [Team, Member, PaymentSubmission, CollegeReceipt, EntryPass, StayRequest, MealServed, Feedback, Certificate, FirstRoundCertificate, LoginCode, MemberChange, OutboxEmail]
 
 
 class Command(BaseCommand):

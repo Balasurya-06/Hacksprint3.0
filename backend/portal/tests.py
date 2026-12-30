@@ -7,6 +7,7 @@ import re
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
 from django.core import mail
 from django.core.cache import cache
 from django.core.management import call_command
@@ -14,9 +15,11 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
+from . import mailer
 from .models import CollegeReceipt, EntryPass, EventConfig, FirstRoundCertificate, Member, PaymentSubmission, SiteConfig, StaffProfile, StayRequest, Team
 
-PASSWORD = "common-test-pass"
+PASSWORD = "common-test-pass"  # the old one shared by everybody
+OWN_PASSWORD = "my-own-secret-7"
 ADMIN_PASSWORD = "Adm#in!te$t@4X"
 PAYER = {
     "payer_name": "Arun K",
@@ -32,14 +35,13 @@ SECRET = "test-proxy-secret-0123456789-abcdefghijklmnop"
 H = {"HTTP_X_HS_PROXY_SECRET": SECRET}
 
 
-@override_settings(PROXY_SHARED_SECRET=SECRET, HS_PARTICIPANT_PASSWORD=PASSWORD, HS_ADMIN_PASSWORD=ADMIN_PASSWORD, HS_RESULTS_REVEAL_AT=datetime(2026, 1, 1, tzinfo=dt_timezone.utc))
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"], HS_REDIS_URL=None, PROXY_SHARED_SECRET=SECRET, HS_PARTICIPANT_PASSWORD=PASSWORD, HS_ADMIN_PASSWORD=ADMIN_PASSWORD, HS_RESULTS_REVEAL_AT=datetime(2026, 1, 1, tzinfo=dt_timezone.utc))
 class Base(TestCase):
     def setUp(self):
         cache.clear()
         cfg = SiteConfig.load()
         cfg.payments_open = True
         cfg.results_published = True
-        cfg.team_edits_open = True  # organiser has allowed lead edits (off by default)
         cfg.save()
         self.team = Team.objects.create(code="HS3-T001", name="Viagra Coders")
         self.lead = Member.objects.create(team=self.team, name="Arun Kumar", email="arun@example.com", phone="9876543210", is_leader=True)
@@ -55,10 +57,18 @@ class Base(TestCase):
         return getattr(client, method)(url, data=json.dumps(data or {}), content_type="application/json")
 
     def login_member(self, email):
+        """Log in as someone who already verified their email and chose a password."""
+        Member.objects.filter(email=email).update(password_hash=make_password(OWN_PASSWORD), email_verified_at=timezone.now())
         client = self.c()
-        r = self.post(client, "/api/auth/login", {"email": email, "password": PASSWORD})
-        self.assertEqual(r.status_code, 200, r.content)
+        r = self.post(client, "/api/auth/login", {"email": email, "password": OWN_PASSWORD})
+        self.assertEqual((r.status_code, r.json().get("next")), (200, "dashboard"), r.content)
         return client
+
+    def sent(self):
+        """Run the mail worker and return what it just sent."""
+        mail.outbox.clear()
+        mailer.run()
+        return list(mail.outbox)
 
     def login_staff(self, username="organiser", password="a-very-long-password-123"):
         client = self.c()
@@ -104,9 +114,8 @@ class LoginTests(Base):
         self.assertEqual(unknown.json(), wrong.json())
 
     def test_login_sends_no_mail(self):
-        mail.outbox.clear()
         self.login_member("arun@example.com")
-        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(self.sent(), [])
 
     def test_attempts_rate_limited(self):
         client = self.c()
@@ -149,9 +158,8 @@ class PaymentFlowTests(Base):
 
         admin = self.login_staff()
         sub = PaymentSubmission.objects.get(member=self.lead)
-        mail.outbox.clear()
         self.assertEqual(self.post(admin, f"/api/admin/payments/{sub.id}/verify").status_code, 200)
-        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual([m.to for m in self.sent()], [["arun@example.com"]])
         p = arun.get("/api/me/pass").json()
         self.assertEqual(p["team_code"], "HS3-T001")
 
@@ -210,6 +218,31 @@ class PaymentFlowTests(Base):
         self.assertTrue(EntryPass.objects.filter(member=self.lead).exists())
         self.assertEqual(CollegeReceipt.objects.count(), 2)
 
+    def test_someone_elses_payment_is_never_bulk_verified(self):
+        """Bala saw a payment ID on a screenshot, and typed the payer's details with it."""
+        Member.objects.filter(pk=self.m2.pk).update(phone="9111111111")  # a lead can give a member any phone
+        bala, admin = self.login_member("bala@example.com"), self.login_staff()
+        stolen = {**PAYER, "email": "victim@example.com", "phone": "9111111111", "transaction_id": "pay_STOLEN123456"}
+        self.assertEqual(self.post(bala, "/api/me/payment", stolen).status_code, 200)
+        CollegeReceipt.objects.create(payment_id="pay_STOLEN123456", amount_inr=500, status="captured", email="victim@example.com", phone="9111111111")
+        match = admin.get("/api/admin/payments").json()["payments"][0]["match"]
+        self.assertEqual((match["amount_ok"], match["phone_match"], match["email_match"], match["exact"]), (True, True, False, False))
+        self.assertEqual(self.post(admin, "/api/admin/payments/verify-exact", {"confirm": True}).json()["verified"], 0)
+        self.assertFalse(EntryPass.objects.exists())
+        # An organiser who checked the receipt can still approve it by hand.
+        sub = PaymentSubmission.objects.get()
+        self.assertEqual(self.post(admin, f"/api/admin/payments/{sub.id}/verify", {}).status_code, 200)
+
+    def test_receipt_without_amount_or_email_is_not_a_match(self):
+        arun, admin = self.login_member("arun@example.com"), self.login_staff()
+        self.post(arun, "/api/me/payment", {**PAYER, "transaction_id": "pay_BLANK1234567"})
+        receipt = CollegeReceipt.objects.create(payment_id="pay_BLANK1234567", status="captured", email="arun@example.com")
+        for amount, email, exact in ((None, "arun@example.com", False), (500, "", False), (500, "Arun@Example.com ", True)):
+            receipt.amount_inr, receipt.email = amount, email
+            receipt.save()
+            match = admin.get("/api/admin/payments").json()["payments"][0]["match"]
+            self.assertEqual((match["exact"], match["nights_paid"]), (exact, None), (amount, email))
+
 
 class StayPaymentTests(Base):
     BOTH = ["2027-02-04", "2027-02-06"]
@@ -218,7 +251,7 @@ class StayPaymentTests(Base):
         return self.post(client, "/api/me/payment", {**PAYER, "transaction_id": txn, "stay_arrival": "18:30", **extra})
 
     def upload(self, admin, *rows):
-        text = "Payment ID,Amount,Status\n" + "\n".join(f"{t},{a},captured" for t, a in rows)
+        text = "Payment ID,Amount,Status,Email\n" + "\n".join(f"{t},{a},captured,arun@example.com" for t, a in rows)
         return admin.post("/api/admin/receipts/import", {"file": SimpleUploadedFile("c.csv", text.encode(), "text/csv")})
 
     def test_amounts_follow_the_chosen_nights(self):
@@ -231,7 +264,7 @@ class StayPaymentTests(Base):
         self.assertEqual(exact, {"pay_BOTH12345678": True, "pay_ONEN12345678": False})
         mail.outbox.clear()
         self.assertEqual(self.post(admin, "/api/admin/payments/verify-exact", {"confirm": True}).json()["verified"], 1)
-        self.assertIn("4 February and 6 February", mail.outbox[0].body)
+        self.assertIn("4 February and 6 February", self.sent()[0].body)
         people = {p["name"]: p for p in admin.get("/api/admin/stay").json()["people"]}
         self.assertEqual((people["Arun Kumar"]["dates"], people["Arun Kumar"]["status"]), (self.BOTH, "verified"))
         self.assertEqual((people["Bala"]["room"], people["Bala"]["status"]), ("women", "pending"))
@@ -248,7 +281,7 @@ class StayPaymentTests(Base):
             self.assertEqual(self.post(admin, url, {"only_nights": bad}).status_code, 400, bad)
         mail.outbox.clear()
         self.assertEqual(self.post(admin, url, {"only_nights": ["2027-02-04"]}).status_code, 200)
-        self.assertIn("night of 6 February is NOT approved", mail.outbox[0].body)
+        self.assertIn("night of 6 February is NOT approved", self.sent()[-1].body)
         sub = PaymentSubmission.objects.get()
         self.assertEqual((sub.stay_dates, sub.amount_inr, sub.status), ("2027-02-04", 850, "verified"))
         self.assertTrue(EntryPass.objects.filter(member=self.lead).exists())
@@ -296,7 +329,8 @@ class StayPaymentTests(Base):
         admin.post("/api/admin/receipts/import", {"file": SimpleUploadedFile("c.csv", csv_bytes, "text/csv")})
         row = admin.get("/api/admin/payments").json()["payments"][0]
         self.assertEqual(row["payer"]["department"], "CSE")
-        self.assertTrue(row["match"]["email_match"] and row["match"]["phone_match"])
+        match = row["match"]
+        self.assertEqual((match["typed_match"], match["email_match"], match["phone_match"], match["exact"]), (True, False, False, False))
 
     def test_bad_choices(self):
         arun = self.login_member("arun@example.com")
@@ -346,14 +380,6 @@ class StayPaymentTests(Base):
 
 
 class TeamEditTests(Base):
-    def test_lead_can_replace_member_and_old_session_ends(self):
-        bala = self.login_member("bala@example.com")
-        arun = self.login_member("arun@example.com")
-        r = self.post(arun, f"/api/me/team/members/{self.m2.id}", {"name": "Charan", "email": "charan@example.com", "phone": "9000000000"}, "patch")
-        self.assertEqual(r.status_code, 200, r.content)
-        self.assertEqual(bala.get("/api/me").status_code, 401)
-        self.login_member("charan@example.com")
-
     def test_non_lead_cannot_edit(self):
         bala = self.login_member("bala@example.com")
         r = self.post(bala, f"/api/me/team/members/{self.lead.id}", {"name": "X", "email": "x@example.com", "phone": "9000000000"}, "patch")
@@ -363,7 +389,7 @@ class TeamEditTests(Base):
         bala = self.login_member("bala@example.com")
         self.post(bala, "/api/me/payment", {**PAYER, "transaction_id": "pay_BALA12345678"})
         arun = self.login_member("arun@example.com")
-        self.assertEqual(self.post(arun, f"/api/me/team/members/{self.m2.id}", method="delete").status_code, 409)
+        self.assertEqual(self.post(arun, f"/api/me/team/members/{self.m2.id}", {"reason": "Can't come"}, method="delete").status_code, 409)
         for i in range(3):
             r = self.post(arun, "/api/me/team/members", {"name": f"New {i}", "email": f"n{i}@example.com", "phone": "9000000000"})
             self.assertEqual(r.status_code, 200, r.content)
@@ -374,7 +400,7 @@ class TeamEditTests(Base):
         other = Team.objects.create(code="HS3-T002", name="Other")
         x = Member.objects.create(team=other, name="Xavier", email="xavier@example.com", is_leader=True)
         arun = self.login_member("arun@example.com")
-        r = self.post(arun, f"/api/me/team/members/{x.id}", {"name": "Hacked", "email": "h@example.com", "phone": "9000000000"}, "patch")
+        r = self.post(arun, f"/api/me/team/members/{x.id}", {"name": "Hacked", "email": "h@example.com", "phone": "9000000000", "reason": "Because"}, "patch")
         self.assertEqual(r.status_code, 404)
 
 
@@ -509,7 +535,7 @@ class CoordinatorAndRulesTests(Base):
         self.team.save()
         self.assertEqual(arun.get("/api/me").status_code, 401)
 
-    def test_team_edits_off_by_default(self):
+    def test_admin_can_close_team_changes(self):
         cfg = SiteConfig.objects.get(pk=1)
         cfg.team_edits_open = False
         cfg.save()

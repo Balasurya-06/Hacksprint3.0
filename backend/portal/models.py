@@ -19,11 +19,11 @@ class SiteConfig(models.Model):
     # When every team's result goes public at once. Empty = HS_RESULTS_REVEAL_AT.
     results_at = models.DateTimeField(null=True, blank=True)
     payments_open = models.BooleanField(default=False)
-    # Off by default: member changes need the organisers' permission.
-    team_edits_open = models.BooleanField(default=False)
+    # Team leads can add members, and ask to edit or remove them (an admin approves each of those requests).
+    team_edits_open = models.BooleanField(default=True)
     checkin_open = models.BooleanField(default=False)
     fee_inr = models.PositiveIntegerField(default=500)
-    payment_link = models.URLField(max_length=500, default="https://rzp.io/rzp/XYRaPKRo")
+    payment_link = models.URLField(max_length=500, default="https://pages.razorpay.com/pl_U96w5dVK3ka0dF/view")
     # No longer used (participants fill in the college page themselves); kept so no data is dropped.
     prefill_name_param = models.CharField(max_length=40, blank=True, default="name")
     prefill_email_param = models.CharField(max_length=40, blank=True, default="email")
@@ -110,6 +110,9 @@ class Member(models.Model):
     # Health / special needs the participant wants organisers to know (staff with the "medical" permission only).
     medical_note = models.TextField(blank=True, default="", max_length=600)
     medical_updated_at = models.DateTimeField(null=True, blank=True)
+    # Each person's own login. Both stay empty until they prove the email is theirs with a code and choose a password.
+    password_hash = models.CharField(max_length=128, blank=True, default="", db_default="")
+    email_verified_at = models.DateTimeField(null=True, blank=True)
     invited_at = models.DateTimeField(null=True, blank=True)
     last_login_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -124,6 +127,11 @@ class Member(models.Model):
     @property
     def can_be_changed(self) -> bool:
         return self.payment_status in (self.PayStatus.UNPAID, self.PayStatus.REJECTED)
+
+    @property
+    def account_ready(self) -> bool:
+        """Verified their email and chose their own password. Nobody gets into the portal before that."""
+        return bool(self.password_hash and self.email_verified_at)
 
     def __str__(self):
         return f"{self.name} <{self.email}>"
@@ -324,7 +332,7 @@ class FirstRoundCertificate(models.Model):
 
 
 class LoginCode(models.Model):
-    """No longer used (logins use shared passwords); the table is kept so old data isn't dropped."""
+    """A one-time code emailed to a participant, to verify their email or reset their password. Only a hash is kept."""
 
     email = models.EmailField(max_length=254, db_index=True)
     code_hash = models.CharField(max_length=64)
@@ -332,6 +340,72 @@ class LoginCode(models.Model):
     attempts = models.PositiveSmallIntegerField(default=0)
     used = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class MemberChange(models.Model):
+    """A team lead's request to edit or remove a member. Nothing changes until an admin approves it."""
+
+    class Kind(models.TextChoices):
+        EDIT = "edit", "Edit"
+        REMOVE = "remove", "Remove"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Waiting for review"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        CANCELLED = "cancelled", "Cancelled"
+
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="member_changes")
+    # Empty once the member is gone; `before` still says who it was.
+    member = models.ForeignKey(Member, null=True, blank=True, on_delete=models.SET_NULL, related_name="changes")
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    before = models.JSONField(default=dict)  # name, email, phone, college when the lead asked
+    after = models.JSONField(default=dict, blank=True)  # only the fields that should change
+    reason = models.CharField(max_length=300, blank=True, default="")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
+    requested_by = models.ForeignKey(Member, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    review_note = models.CharField(max_length=300, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["member"], condition=Q(status="pending"), name="one_pending_change_per_member"),
+        ]
+
+
+class OutboxEmail(models.Model):
+    """Every email the site sends. The row is saved together with the change it is about, so an email can't be
+    lost: Redis says what to send next (portal/mailer.py), and anything Redis forgets is put back from here."""
+
+    class Kind(models.TextChoices):
+        CODE = "code", "Login code"
+        NOTICE = "notice", "Notice"
+        BULK = "bulk", "Invitation"
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"
+        EXPIRED = "expired", "Expired"  # a login code that could not be delivered while it was still valid
+
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.NOTICE)
+    to = models.EmailField(max_length=254)
+    subject = models.CharField(max_length=200)
+    body = models.TextField(blank=True)  # emptied once sent: it can hold a login code
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.QUEUED)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_try_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=300, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    class Meta:
+        ordering = ["id"]
+        indexes = [models.Index(fields=["status", "next_try_at"], name="outbox_due")]
 
 
 class AuditLog(models.Model):
