@@ -434,14 +434,18 @@ function PaymentView({ dash, setDash }: { dash: Dashboard; setDash: (d: Dashboar
 function OfficialNumbers({ message }: { message: string }) {
   return (
     <ul className="ops-contacts">
-      {OFFICIAL_CONTACTS.map((n) => (
-        <li key={n}>
-          <b className="ops-mono">{showPhone(n)}</b>
+      {OFFICIAL_CONTACTS.map((c) => (
+        <li key={c.phone}>
+          <span>
+            {c.name} · {c.role}
+            <br />
+            <b className="ops-mono">{showPhone(c.phone)}</b>
+          </span>
           <span className="ops-actions">
-            <a className="ops-btn ops-btn--sm" href={`tel:+91${n}`}>
+            <a className="ops-btn ops-btn--sm" href={`tel:+91${c.phone}`}>
               <Icon name="phone" /> Call
             </a>
-            <a className="ops-btn ops-btn--sm ops-btn--good" href={whatsappLink(n, message)} target="_blank" rel="noopener noreferrer">
+            <a className="ops-btn ops-btn--sm ops-btn--good" href={whatsappLink(c.phone, message)} target="_blank" rel="noopener noreferrer">
               WhatsApp
             </a>
           </span>

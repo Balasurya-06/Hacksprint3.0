@@ -16,6 +16,7 @@ import HeroBackdrop from "@/components/HeroBackdrop";
 import { CountUp } from "@/components/HeroFx";
 import { HeroCountdown, HomeEffects } from "@/components/HomeClient";
 import ResultReveal from "@/components/ResultReveal";
+import ScamNotice from "@/components/ScamNotice";
 import "./results-reveal.css";
 
 /* Headline numbers, Snowflake-summit style. */
@@ -48,6 +49,7 @@ function WhatsAppIcon() {
 }
 
 const tickerItems = [
+  "STAY ALERT · VERIFY BEFORE YOU PAY",
   "⚡ THE ULTIMATE HACKATHON SPRINT 3.0",
   "ORGANIZED BY DEPT OF COMPUTER SCIENCE & ENGINEERING & METAVERSE",
   "36 HOURS · REGISTRATION NOV 8 – DEC 28, 2026 · KAHE COIMBATORE",
@@ -187,6 +189,13 @@ export default function Home() {
               </div>
             ))}
           </div>
+        </div>
+      </section>
+
+      {/* ── OFFICIAL CONTACTS + SCAM WARNING: above the results, so shortlisted teams see it before paying ── */}
+      <section id="official-contacts" className="home-scam">
+        <div className="hs-container">
+          <ScamNotice />
         </div>
       </section>
 

@@ -1,0 +1,27 @@
+/* Payment-scam warning + official contacts (components/ScamNotice.tsx).
+   Same two-column layout as the results section; plain black panel, thin red outline. */
+.home-scam { padding: clamp(56px, 7vw, 96px) 24px; background: var(--ink); scroll-margin-top: 80px; }
+.vn { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 80px); align-items: center; text-align: left; }
+.hs-container > .contact-grid + .vn { margin-top: clamp(56px, 7vw, 96px); }
+.vn .hs-accent { display: block; }
+.vn p { max-width: 540px; }
+.vn b { color: var(--bone); }
+.vn-lead { padding-left: 20px; border-left: 2px solid var(--red); color: var(--text-2); font-size: clamp(0.98rem, 1.1vw, 1.06rem); line-height: 1.7; }
+.vn-disclaimer { margin-top: 24px; color: var(--text-2); font-size: 0.93rem; line-height: 1.65; }
+
+.vn-panel { padding: 28px; border: 1px solid var(--red); border-radius: var(--radius); background: var(--ink); }
+.vn-panel h3 { color: var(--bone); font-family: var(--font-display); font-weight: 400; font-size: 1.35rem; letter-spacing: 0.01em; text-transform: uppercase; }
+.vn-panel ul { margin: 8px 0 0; padding: 0; list-style: none; }
+.vn-panel ul + h3 { margin-top: 26px; }
+.vn-panel li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.vn-panel li:last-child { border-bottom: 0; }
+.vn-panel li span { color: var(--text-2); font-size: 0.82rem; line-height: 1.5; }
+.vn-panel li b { display: block; font-size: 0.98rem; }
+.vn-panel a { color: var(--bone); font-weight: 600; text-decoration: none; white-space: nowrap; transition: color 0.2s; }
+.vn-panel a:hover { color: var(--red-hot); }
+.vn-mails a { padding: 2px 0; font-size: 0.92rem; white-space: normal; overflow-wrap: anywhere; }
+
+@media (max-width: 900px) {
+  .vn { grid-template-columns: minmax(0, 1fr); }
+  .vn-panel { padding: 22px 18px; }
+}

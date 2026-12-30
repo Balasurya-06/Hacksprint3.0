@@ -16,12 +16,13 @@
    `chatbotOnly`  → used by the chatbot only (not shown in the FAQ)
    ═══════════════════════════════════════════════════════════════ */
 
-import { OFFICIAL_CONTACTS, showPhone } from "../lib/contacts";
+import { OFFICIAL_CONTACTS, OFFICIAL_EMAILS, showPhone } from "../lib/contacts";
 import { FEE_INCLUDES, FINALE_FEE_INR } from "../lib/fee";
 import { EVENT_HALL_RULE, STAY_NIGHT_INR } from "../lib/stay";
 
-/* "+91 95970 75831 or +91 73732 50006": add numbers in lib/contacts.ts. */
-const NUMBERS = OFFICIAL_CONTACTS.map(showPhone).join(" or ");
+/* "Bala Surya +91 95970 75831, Harini …": edit them in lib/contacts.ts. */
+const NUMBERS = OFFICIAL_CONTACTS.map((c) => `${c.name} ${showPhone(c.phone)}`).join(", ");
+const EMAILS = OFFICIAL_EMAILS.map((e) => e.email).join(", ");
 
 export type QA = {
   q: string;
@@ -57,7 +58,7 @@ export const faqs: QA[] = [
   },
   {
     q: "How do I know a payment link is real?",
-    a: `There is only one payment link, for both the entry fee and accommodation: our college's official Razorpay link, shown after login in the participant dashboard. Don't pay through any other link, QR code, UPI ID or number, even from a WhatsApp group. The official numbers are ${NUMBERS}. If anyone else asks you for money, tell us. The organisers are not responsible for money sent anywhere else.`,
+    a: `There is only one payment link, for both the entry fee and accommodation: our college's official Razorpay link, shown after login in the participant dashboard. Don't pay through any other link, QR code, UPI ID or number, even from a WhatsApp group. The official numbers are ${NUMBERS}. Official emails come only from ${EMAILS}. If anyone else asks you for money, tell us. The organisers are not responsible for money sent anywhere else.`,
     keywords: ["scam", "fraud", "fake", "fake link", "payment link", "razorpay", "upi", "qr code", "trust", "official number", "real", "genuine", "cheat", "safe"],
     links: [{ label: "Official contacts", href: "/contact" }],
   },
@@ -213,7 +214,7 @@ export const chatbotOnly: QA[] = [
   /* ── People, partners, links ── */
   {
     q: "How can I contact the organisers?",
-    a: "Call 95970 75831 or 73732 50006, email hacksprint.official@gmail.com, or join the WhatsApp group.",
+    a: `Call ${NUMBERS}, email hacksprint.official@gmail.com, or join the WhatsApp group.`,
     keywords: ["contact", "phone", "call", "number", "mobile", "email", "mail", "help", "support", "whatsapp", "query", "queries"],
     links: [
       { label: "Call 95970 75831", href: "tel:+919597075831" },

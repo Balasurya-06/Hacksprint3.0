@@ -1,25 +1,44 @@
-import { OFFICIAL_CONTACTS, showPhone } from "@/lib/contacts";
+import { LEAD_ORGANIZER, OFFICIAL_CONTACTS, OFFICIAL_EMAILS, showPhone } from "@/lib/contacts";
+import "@/app/scam-notice.css";
 
-/* Payment-scam warning for public pages. The numbers come from lib/contacts.ts. */
+/* Payment-scam warning + official contacts for public pages (home and contact).
+   The names, numbers and emails come from lib/contacts.ts. */
 export default function ScamNotice() {
   return (
-    <aside className="scam" aria-labelledby="scam-title">
+    <aside className="vn" aria-labelledby="vn-title">
       <div>
-        <h2 id="scam-title">Beware of payment scams</h2>
-        <p>
-          Registration is free. Shortlisted teams pay the entry fee only through our college&apos;s official Razorpay link, shown after login in the participant dashboard. <b>Don&apos;t pay through any other link, QR code or number</b>, even from a WhatsApp group. The organisers are not responsible for money sent anywhere else.
+        <p className="hs-eyebrow">Safety notice</p>
+        <h2 id="vn-title" className="hs-title">
+          Verify before <span className="hs-accent">you pay.</span>
+        </h2>
+        <p className="vn-lead">
+          Confirm the payment link with our Lead Organizer, <b>{LEAD_ORGANIZER.name}</b>, before you pay. Trust only the contacts listed here.
+        </p>
+        <p className="vn-disclaimer">
+          <b>We are not responsible</b> for any financial loss, fraud or scam caused by unauthorized calls, messages, emails or payment links.
         </p>
       </div>
-      <div>
-        <p className="scam-label">Official numbers only</p>
+      <div className="vn-panel">
+        <h3>Official contacts</h3>
         <ul>
-          {OFFICIAL_CONTACTS.map((n) => (
-            <li key={n}>
-              <a href={`tel:+91${n}`}>{showPhone(n)}</a>
+          {OFFICIAL_CONTACTS.map((c) => (
+            <li key={c.phone}>
+              <span>
+                <b>{c.name}</b>
+                {c.role}
+              </span>
+              <a href={`tel:+91${c.phone}`}>{showPhone(c.phone)}</a>
             </li>
           ))}
         </ul>
-        <p>If any other number asks you for money, tell us.</p>
+        <h3>Official emails</h3>
+        <ul className="vn-mails">
+          {OFFICIAL_EMAILS.map((e) => (
+            <li key={e.email}>
+              <a href={`mailto:${e.email}`}>{e.email}</a>
+            </li>
+          ))}
+        </ul>
       </div>
     </aside>
   );
