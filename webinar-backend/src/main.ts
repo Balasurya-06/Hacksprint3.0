@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { Body, Controller, Get, Headers, Module, Param, Post, ForbiddenException, HttpException, ConflictException, BadRequestException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { AccessToken, RoomServiceClient, ServerError, TrackSource } from 'livekit-server-sdk';
+import { AccessToken, DataPacket_Kind, RoomServiceClient, ServerError, TrackSource } from 'livekit-server-sdk';
 import { Pool } from 'pg';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 
@@ -17,7 +17,7 @@ const secret = env('LIVEKIT_API_SECRET');
 const rooms = new RoomServiceClient(url.replace(/^wss:/, 'https:'), key, secret);
 const digest = (s: string) => createHash('sha256').update(s).digest();
 const sources = [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO];
-type Input = {email?: string; code?: string; name?: string; room?: string; target?: string; allow?: boolean; source?: number};
+type Input = {email?: string; code?: string; name?: string; room?: string; target?: string; allow?: boolean; source?: number; id?: string; text?: string; revision?: number};
 
 @Controller('webinar')
 class Webinar {
@@ -57,10 +57,38 @@ class Webinar {
       let result: object = {room};
       if (action === 'join') {
         if (typeof body.name !== 'string' || !body.name.trim()) throw new BadRequestException();
+        await db.query('UPDATE webinar_guest SET display_name=$3 WHERE room=$1 AND identity=$2',[room,identity,body.name.trim().slice(0,80)]);
         const token = new AccessToken(key,secret,{identity,name:body.name.trim().slice(0,80),ttl:'2m'});
         token.addGrant({room,roomJoin:true,canPublishSources:sources.filter(s=>!guest.blocked.includes(s)),canPublish:sources.some(s=>!guest.blocked.includes(s))});
         result = {room,url,token:await token.toJwt()};
-      } else if (action === 'role') result = {admin:!!guest?.admin};
+      } else if (['role','chat-send','chat-edit','chat-delete','chat-pin'].includes(action)) {
+        if (!guest) throw new ForbiddenException();
+        if (action !== 'role') {
+          if (action !== 'chat-send' && !guest.admin) throw new ForbiddenException();
+          if (typeof body.id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.id)) throw new BadRequestException();
+          const text = typeof body.text === 'string' ? body.text.trim() : '';
+          // Whitespace, control and invisible characters alone count as empty.
+          if ((action === 'chat-send' || action === 'chat-edit') && (!/[^\s\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]/u.test(text) || text.length > 1000)) throw new BadRequestException();
+          if (action === 'chat-send') {
+            await db.query('INSERT INTO webinar_message(room,id,author,body) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+              [room,body.id,guest.display_name,text]);
+          } else if (action === 'chat-pin') {
+            if (typeof body.allow !== 'boolean') throw new BadRequestException();
+            const change = await db.query('UPDATE webinar_message SET pinned=$3 WHERE room=$1 AND id=$2',[room,body.id,body.allow]);
+            if (!change.rowCount) throw new ConflictException('Message has changed');
+          } else {
+            if (!Number.isInteger(body.revision)) throw new BadRequestException();
+            const change = action === 'chat-edit'
+              ? await db.query('UPDATE webinar_message SET body=$4, revision=revision+1 WHERE room=$1 AND id=$2 AND revision=$3',[room,body.id,body.revision,text])
+              : await db.query('DELETE FROM webinar_message WHERE room=$1 AND id=$2 AND revision=$3',[room,body.id,body.revision]);
+            if (!change.rowCount) throw new ConflictException('Message has changed');
+          }
+        }
+        // Every pinned message, plus the latest 100 others.
+        const recent = await db.query(`SELECT id,author,body,revision,pinned FROM webinar_message WHERE room=$1 AND (pinned OR id IN
+          (SELECT id FROM webinar_message WHERE room=$1 AND NOT pinned ORDER BY created_at DESC,id DESC LIMIT 100)) ORDER BY created_at,id`,[room]);
+        result = {admin:!!guest.admin,messages:recent.rows};
+      }
       else if (action === 'hand') {
         if (!guest) throw new ForbiddenException();
         if (typeof body.allow !== 'boolean') throw new BadRequestException();
@@ -77,6 +105,7 @@ class Webinar {
           if (!(error instanceof ServerError && error.code === 'not_found')) throw error;
         }
         await db.query('UPDATE webinar_state SET room=NULL');
+        await db.query('DELETE FROM webinar_message WHERE room=$1',[room]);
         await db.query('DELETE FROM webinar_guest WHERE room=$1',[room]);
       } else if (action === 'promote' || action === 'restrict') {
         if (typeof body.allow !== 'boolean') throw new BadRequestException();
@@ -94,6 +123,8 @@ class Webinar {
         }
       } else if (action !== 'start') throw new BadRequestException();
       await db.query('COMMIT');
+      // Tell clients to refetch now; their 10s poll covers a lost signal.
+      if (action.startsWith('chat-')) await rooms.sendData(room, new Uint8Array(), DataPacket_Kind.RELIABLE, {topic:'chat'}).catch(console.error);
       return result;
     } catch (error) { await db.query('ROLLBACK'); throw error; }
     finally { db.release(); }
