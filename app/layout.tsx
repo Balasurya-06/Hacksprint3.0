@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import SiteOnly from "@/components/SiteOnly";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ChatBot from "@/components/ChatBot";
@@ -265,13 +266,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en-IN" className={`${inter.variable} ${archivo.variable} ${anton.variable} ${jetbrains.variable} ${marker.variable} ${rammetto.variable}`}>
       <body>
         {/* Fixed site-wide backdrop: the content scrolls over it on every page. */}
-        <div className="site-bg" aria-hidden="true" />
+        <SiteOnly><div className="site-bg" aria-hidden="true" /><Navbar /></SiteOnly>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
         />
-        <Navbar />
         <main className="site-main">{children}</main>
+        <SiteOnly>
         <section className="venue-map" aria-labelledby="venue-map-title">
           <div className="venue-map-marquee" aria-hidden="true">
             <div className="venue-map-marquee-track">
@@ -306,6 +307,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Footer />
         <ChatBot />
         <PauseOffscreenAnimations />
+        </SiteOnly>
         <Analytics />
       </body>
     </html>

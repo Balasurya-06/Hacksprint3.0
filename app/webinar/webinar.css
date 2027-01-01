@@ -96,13 +96,43 @@
   background: #111e; color: white; padding: .55rem .75rem;
   border: 1px solid #888; border-radius: 7px; font-size: .85rem;
 }
-.wb-gallery figure:fullscreen, .wb-gallery figure.wb-expanded {
+.wb-gallery figure.wb-expanded {
   background: #000; width: 100%; height: 100%;
 }
 .wb-gallery figure.wb-expanded { position: fixed; inset: 0; z-index: 9999; }
-.wb-gallery figure:fullscreen video, .wb-gallery figure.wb-expanded video {
+.wb-gallery video:fullscreen, .wb-gallery figure.wb-expanded video {
   width: 100%; height: 100%; max-height: none; object-fit: contain;
 }
 @media (max-width: 780px) {
   body:has(.wb-dock) .chatbot { bottom: 9rem; }
 }
+
+.webinar { padding-top: clamp(1.5rem, 4vw, 4rem); }
+.wb-person { min-height: 9rem; display: grid; place-content: center; gap: .4rem; padding: 1rem; background: #201d1d; text-align: center; overflow-wrap: anywhere; }
+.wb-person span { color: #d0c6be; font-size: .85rem; }
+.wb-meeting-controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; padding: .25rem; }
+.wb-meeting-controls .lk-control-bar { width: auto; }
+.wb-hand { min-height: 44px; padding: .5rem .85rem; border: 1px solid #666; border-radius: 8px; }
+.wb-hand[aria-pressed=true] { background: #f4d58d; color: #201a0a; }
+.wb-dock [role=alert] { text-align: center; padding: .4rem; }
+
+.wb-stage-head { flex-wrap: wrap; }
+.wb-layout { display: flex; align-items: center; gap: .5rem; font-size: .9rem; }
+.wb-layout select { border: 1px solid #595353; border-radius: 7px; background: #211f1f; color: white; padding: .4rem; }
+.wb-grid-view {
+  height: min(58dvh, 52rem);
+  grid-template-columns: repeat(var(--wb-columns), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--wb-rows), minmax(0, 1fr));
+  gap: 2px;
+}
+.wb-grid-view .wb-screen { grid-column: auto; }
+.wb-grid-view figure, .wb-grid-view .wb-person { min-height: 0; min-width: 0; container-type: inline-size; }
+.wb-grid-view figure video { width: 100%; height: 100%; max-height: none; object-fit: contain; }
+.wb-grid-view .wb-person { padding: 2px; overflow: hidden; }
+.wb-grid-view .wb-person strong, .wb-grid-view .wb-person span, .wb-grid-view figcaption {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; font-size: clamp(.55rem, 9cqw, .85rem);
+}
+.wb-grid-view figcaption { pointer-events: none; bottom: 0; left: 0; padding: 0 .2rem; }
+.wb-grid-view .wb-fullscreen { inset: 0; width: 100%; height: 100%; opacity: 0; }
+.wb-grid-view .wb-fullscreen:focus-visible { opacity: 1; }
+.wb-grid-view .wb-expanded .wb-fullscreen { inset: .65rem .65rem auto auto; width: auto; height: auto; opacity: 1; }

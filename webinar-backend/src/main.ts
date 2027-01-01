@@ -61,7 +61,13 @@ class Webinar {
         token.addGrant({room,roomJoin:true,canPublishSources:sources.filter(s=>!guest.blocked.includes(s)),canPublish:sources.some(s=>!guest.blocked.includes(s))});
         result = {room,url,token:await token.toJwt()};
       } else if (action === 'role') result = {admin:!!guest?.admin};
-      else if (!guest?.admin) throw new ForbiddenException();
+      else if (action === 'hand') {
+        if (!guest) throw new ForbiddenException();
+        if (typeof body.allow !== 'boolean') throw new BadRequestException();
+        await rooms.updateParticipant(room, identity, {
+          attributes: { raisedHand: body.allow ? String(Date.now()) : '' },
+        });
+      } else if (!guest?.admin) throw new ForbiddenException();
       else if (action === 'pin') {
         if (typeof body.target !== 'string') throw new BadRequestException();
         if (body.target) await rooms.getParticipant(room, body.target);

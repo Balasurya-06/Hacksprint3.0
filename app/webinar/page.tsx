@@ -1,7 +1,7 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { LiveKitRoom, ControlBar, RoomAudioRenderer, VideoTrack, useTracks, useParticipants, useRoomInfo, useSpeakingParticipants } from '@livekit/components-react';
-import { Track, RemoteTrackPublication } from 'livekit-client';
+import { Track, RemoteTrackPublication, RoomEvent, type Participant } from 'livekit-client';
 import '@livekit/components-styles';
 import './webinar.css';
 
@@ -17,13 +17,13 @@ async function command(action: string, data: object) {
 }
 type VideoRef = ReturnType<typeof useTracks<Track.Source[]>>[number];
 
-function VideoTile({track,featured,screen}:{track:VideoRef;featured:boolean;screen:boolean}) {
-  const tile = useRef<HTMLElement>(null);
+function VideoTile({track,featured,screen,status}:{track:VideoRef;featured:boolean;screen:boolean;status:string}) {
+  const video = useRef<HTMLVideoElement & { webkitEnterFullscreen?: () => void }>(null);
   const [expanded,setExpanded] = useState(false);
   const [native,setNative] = useState(false);
   const name = track.participant.name || 'Participant';
   useEffect(()=>{
-    const sync = () => setNative(document.fullscreenElement === tile.current);
+    const sync = () => setNative(!!video.current && document.fullscreenElement === video.current);
     document.addEventListener('fullscreenchange',sync);
     return () => document.removeEventListener('fullscreenchange',sync);
   },[]);
@@ -37,36 +37,82 @@ function VideoTile({track,featured,screen}:{track:VideoRef;featured:boolean;scre
     if (native) {await document.exitFullscreen(); return;}
     if (expanded) {setExpanded(false); return;}
     try {
-      if (tile.current?.requestFullscreen) {await tile.current.requestFullscreen(); return;}
+      const player = video.current;
+      if (!player) return;
+      if (document.fullscreenEnabled && player.requestFullscreen) {
+        await player.requestFullscreen();
+        return;
+      }
+      if (player.webkitEnterFullscreen) {
+        player.webkitEnterFullscreen();
+        return;
+      }
     } catch { /* Use the in-page viewer when native fullscreen is unavailable. */ }
     setExpanded(true);
   }
-  return <figure ref={tile} className={[featured || screen ? 'wb-screen' : '', expanded ? 'wb-expanded' : ''].join(' ')}>
-    <VideoTrack trackRef={track} manageSubscription={false}/>
-    <figcaption>{featured && 'Pinned · '}{name}{screen && ' · Shared screen'}</figcaption>
+  return <figure className={[featured || screen ? 'wb-screen' : '', expanded ? 'wb-expanded' : ''].join(' ')}>
+    <VideoTrack ref={video} controls={native} trackRef={track} manageSubscription={false}/>
+    <figcaption>{featured && 'Pinned · '}{name}{screen && ' · Shared screen'}{status && ' · '+status}</figcaption>
     <button className="wb-fullscreen" aria-label={(native || expanded ? 'Exit fullscreen for ' : 'View fullscreen for ')+name} onClick={toggle}>{native || expanded ? 'Exit fullscreen' : 'Fullscreen'}</button>
   </figure>;
 }
-function Stage() {
-  const participants = useParticipants();
+function Stage({room}:{room:string}) {
+  const participants = useParticipants({updateOnlyOn:[RoomEvent.ParticipantAttributesChanged]});
+  const local = participants.find(p=>p.isLocal);
+  const raised = !!local?.attributes.raisedHand;
+  const [handBusy,setHandBusy] = useState(false);
+  const [handError,setHandError] = useState('');
+  async function toggleHand() {
+    setHandBusy(true);
+    setHandError('');
+    try { await command('hand',{room,allow:!raised}); }
+    catch { setHandError('Couldn’t update your hand. Try again.'); }
+    finally { setHandBusy(false); }
+  }
   const tracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare, Track.Source.Microphone, Track.Source.ScreenShareAudio], {onlySubscribed:false});
   const {metadata:pin} = useRoomInfo();
-  const speakers = new Set(useSpeakingParticipants().map(p=>p.identity));
+  const activeSpeakers = useSpeakingParticipants();
+  const speakers = new Set(activeSpeakers.map(p=>p.identity));
   const pinned = participants.find(p=>p.identity === pin);
   const [page,setPage] = useState(0);
+  const [gridSize,setGridSize] = useState(0);
   const cameras = tracks.filter(t=>t.source === Track.Source.Camera && !t.publication.isMuted);
   const screens = tracks.filter(t=>t.source === Track.Source.ScreenShare && !t.publication.isMuted);
   const featured = screens.find(t=>t.participant.identity === pin) || cameras.find(t=>t.participant.identity === pin);
-  const gallery = cameras.filter(t=>t !== featured);
-  const pages = Math.max(1,Math.ceil(gallery.length/8));
-  const current = Math.min(page,pages-1);
-  const visible = gallery.slice(current*8,current*8+8);
   const otherScreens = screens.filter(t=>t !== featured);
   const [screenIndex,setScreenIndex] = useState(0);
   const currentScreen = Math.min(screenIndex,Math.max(0,otherScreens.length-1));
   const screen = otherScreens[currentScreen];
-  if(screen && screen !== featured) visible.unshift(screen);
-  if(featured) visible.unshift(featured);
+  const anchors = [featured,screen].filter((t): t is VideoRef => !!t);
+  const anchored = new Set([pin,screen?.participant.identity]);
+  const hands = participants.filter(p=>p.attributes.raisedHand)
+    .sort((a,b)=>Number(a.attributes.raisedHand)-Number(b.attributes.raisedHand) || a.identity.localeCompare(b.identity));
+  const priority = new Map<string,Participant>();
+  for (const p of [...activeSpeakers,...hands]) {
+    if (!anchored.has(p.identity)) priority.set(p.identity,p);
+  }
+  const prioritized = Array.from(priority.values());
+  const [priorityPage,setPriorityPage] = useState(0);
+  const gallery = (gridSize ? participants : cameras.map(t=>t.participant))
+    .filter(p=>!anchored.has(p.identity) && !priority.has(p.identity));
+  const anchorCount = anchors.length + Number(!!pinned && !featured);
+  const priorityLimit = gridSize ? gridSize-anchorCount-Number(gallery.length > 0) : 4;
+  const priorityPages = Math.max(1,Math.ceil(prioritized.length/priorityLimit));
+  const priorityIndex = Math.min(priorityPage,priorityPages-1);
+  const front = prioritized.slice(priorityIndex*priorityLimit,(priorityIndex+1)*priorityLimit);
+  const cameraById = new Map(cameras.map(t=>[t.participant.identity,t]));
+  const leading: {person:Participant; track?:VideoRef}[] = [
+    ...(pinned && !featured ? [{person:pinned}] : []),
+    ...anchors.map(track=>({person:track.participant,track})),
+    ...front.map(person=>({person,track:cameraById.get(person.identity)})),
+  ];
+  const perPage = gridSize ? Math.max(1,gridSize-leading.length) : 8;
+  const pages = Math.max(1,Math.ceil(gallery.length/perPage));
+  const current = Math.min(page,pages-1);
+  const tiles = [...leading,...gallery.slice(current*perPage,(current+1)*perPage)
+    .map(person=>({person,track:cameraById.get(person.identity)}))];
+  const columns = Math.max(1,Math.ceil(Math.sqrt(tiles.length)));
+  const visible = tiles.flatMap(tile=>tile.track ? [tile.track] : []);
   const audible = tracks.filter(t=>t.source === Track.Source.Microphone && !t.publication.isMuted)
     .sort((a,b)=>Number(b.participant.identity === pin)-Number(a.participant.identity === pin) || Number(speakers.has(b.participant.identity))-Number(speakers.has(a.participant.identity))).slice(0,16);
   const desired = new Set([...visible,...audible].map(t=>t.publication.trackSid));
@@ -79,20 +125,37 @@ function Stage() {
     }
   });
   return <section className="wb-stage wb-panel" aria-label="Webinar stage">
-    <header className="wb-stage-head"><h2>Live stage</h2><span>{participants.length} {participants.length === 1 ? 'participant' : 'participants'}</span></header>
+    <header className="wb-stage-head"><h2>Live stage</h2><label className="wb-layout">View <select value={gridSize} onChange={event=>{setGridSize(Number(event.target.value));setPage(0);setPriorityPage(0);}}>
+      <option value={0}>Speaker stage</option>
+      {[9,25,49,100].map(size=><option key={size} value={size}>Gallery · up to {size}</option>)}
+    </select></label><span>{participants.length} {participants.length === 1 ? 'participant' : 'participants'}</span></header>
     <RoomAudioRenderer/>
     {otherScreens.length > 1 && <nav className="wb-pagination" aria-label="Shared screens">
       <button disabled={!currentScreen} onClick={()=>setScreenIndex(currentScreen-1)}>Previous share</button>
       <span>{currentScreen+1} of {otherScreens.length}</span>
       <button disabled={currentScreen === otherScreens.length-1} onClick={()=>setScreenIndex(currentScreen+1)}>Next share</button>
     </nav>}
-    <div className="wb-gallery">
-      {pinned && !featured && <div className="wb-empty"><strong>{pinned.name || 'Participant'}</strong><p>Pinned · Camera off</p></div>}
-      {!visible.length && !pinned && <div className="wb-empty"><strong>Cameras are off</strong><p>Camera feeds and shared screens appear here.</p></div>}
-      {visible.map(t=><VideoTile key={t.publication.trackSid} track={t} featured={t === featured} screen={t.source === Track.Source.ScreenShare}/>)}
+    <div className={'wb-gallery'+(gridSize ? ' wb-grid-view' : '')} style={gridSize ? {
+      '--wb-columns':columns, '--wb-rows':Math.max(1,Math.ceil(tiles.length/columns)),
+    } as CSSProperties : undefined}>
+      {!tiles.length && <div className="wb-empty"><strong>Cameras are off</strong><p>Speakers, raised hands and shared screens appear here.</p></div>}
+      {tiles.map(({person,track})=>{
+        const status = [speakers.has(person.identity) && 'Speaking', person.attributes.raisedHand && 'Hand raised'].filter(Boolean).join(' · ');
+        return track ? <VideoTile key={track.publication.trackSid} track={track} featured={track === featured} screen={track.source === Track.Source.ScreenShare} status={status}/> :
+          <div key={person.identity} className={'wb-person'+(person.identity === pin ? ' wb-screen' : '')}>
+            <strong>{person.name || 'Participant'}</strong><span>{person.identity === pin && 'Pinned · '}{status && status+' · '}Camera off</span>
+          </div>;
+      })}
     </div>
-    {pages > 1 && <nav className="wb-pagination" aria-label="Camera pages"><button disabled={!current} onClick={()=>setPage(current-1)}>Previous</button><span>{current+1} of {pages}</span><button disabled={current === pages-1} onClick={()=>setPage(current+1)}>Next</button></nav>}
-    <div className="wb-dock" role="region" aria-label="Webinar controls"><ControlBar controls={{chat:false}}/></div>
+    {priorityPages > 1 && <nav className="wb-pagination" aria-label="Speakers and raised hands">
+      <button disabled={!priorityIndex} onClick={()=>setPriorityPage(priorityIndex-1)}>Previous group</button>
+      <span>Speakers &amp; hands {priorityIndex+1} / {priorityPages}</span>
+      <button disabled={priorityIndex === priorityPages-1} onClick={()=>setPriorityPage(priorityIndex+1)}>Next group</button>
+    </nav>}
+    {pages > 1 && <nav className="wb-pagination" aria-label="Participant pages"><button disabled={!current} onClick={()=>setPage(current-1)}>Previous</button><span>{current+1} of {pages}</span><button disabled={current === pages-1} onClick={()=>setPage(current+1)}>Next</button></nav>}
+    <div className="wb-dock" role="region" aria-label="Webinar controls">{handError && <p role="alert">{handError}</p>}
+      <div className="wb-meeting-controls"><button className="wb-hand" aria-pressed={raised} disabled={handBusy} onClick={toggleHand}>{raised ? 'Lower hand' : 'Raise hand'}</button><ControlBar controls={{chat:false}}/></div>
+    </div>
   </section>;
 }
 function Moderation({room,report}:{room:string;report:(error:string)=>void}) {
@@ -181,7 +244,7 @@ export default function Webinar() {
     <header className="wb-title"><h1>HackSprint <em>Webinar</em></h1><span role="status" className={'wb-status' + (live ? ' is-live' : '')}>{status}</span></header>
     {message && <p className="wb-notice" role="status">{message}</p>}
     {media ? <LiveKitRoom token={media.token} serverUrl={media.url} connectOptions={{autoSubscribe:false}} connect audio={false} video={false} options={{adaptiveStream:true,dynacast:true}} onError={e=>setMessage(e.message)} onDisconnected={()=>{setMedia(null);setAdmin(false);setAvailability('checking');}} data-lk-theme="default" className="wb-room">
-      <Stage/>{admin && <Moderation room={media.room} report={setMessage}/>}
+      <Stage room={media.room}/>{admin && <Moderation room={media.room} report={setMessage}/>}
     </LiveKitRoom> : <div className="wb-lobby">
       <div className="wb-cover"><div><span>HackSprint 3.0 · Vimani</span><h2>Webinar lobby</h2></div></div>
       <div className="wb-entry wb-panel">
