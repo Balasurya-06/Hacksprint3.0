@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
     ],
   },
   /* ── Make PDFs download directly without browser permission prompt ── */
+  async rewrites() {
+    const origin = process.env.WEBINAR_API_ORIGIN;
+    return { beforeFiles: origin ? [{ source: "/api/webinar/:path*", destination: origin + "/webinar/:path*" }] : [] };
+  },
   async headers() {
     return [
       /* Baseline browser hardening for every page. */
@@ -21,6 +25,7 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
         ],
       },
+      { source: "/webinar", headers: [{ key: "Permissions-Policy", value: "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()" }] },
       /* Portal & console: never framed; camera only for the gate scanner. */
       {
         source: "/portal",
