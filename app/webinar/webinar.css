@@ -17,7 +17,18 @@
 .wb-panel, .wb-cover { border: 1px solid #383434; border-radius: 18px; background: #161515; min-width: 0; }
 .wb-lobby, .webinar .wb-room { display: grid; align-items: start; gap: 1rem; height: auto; background: transparent; }
 .wb-lobby { grid-template-columns: 1.35fr 1fr; align-items: stretch; }
-.wb-cover { display: flex; align-items: end; min-height: 330px; padding: clamp(1.5rem, 4vw, 4rem); background: linear-gradient(15deg, #200305 0%, #1402044d 75%), url('/past-events/hacksprint-2-1.jpg') center/cover; }
+.wb-cover {
+  display: grid;
+  grid-template-rows: minmax(115px, 1fr) auto;
+  overflow: hidden;
+  min-height: 330px;
+  background: #201718;
+}
+.wb-cover::before {
+  content: '';
+  background: #fff url('/Sponsor/vimani.png') center / min(72%, 360px) auto no-repeat;
+}
+.wb-cover > div { padding: clamp(1rem, 2.5vw, 2rem); }
 .wb-cover span { display: block; margin-bottom: .65rem; text-transform: uppercase; letter-spacing: .09em; color: white; }
 .wb-entry { padding: clamp(1.4rem, 3.2vw, 3rem); }
 .wb-entry h2, .wb-stage-head h2 { font-size: 1.45rem; font-weight: 700; }
@@ -63,4 +74,35 @@
   .wb-cover { min-height: 175px; }
   .webinar { width: 92%; padding-top: 6.5rem; }
   .wb-title { gap: .65rem; }
+}
+
+.webinar:has(.wb-room) { padding-bottom: calc(10rem + env(safe-area-inset-bottom)); }
+.wb-dock {
+  position: fixed;
+  z-index: 90;
+  bottom: max(.7rem, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 1rem);
+  border: 1px solid #534c4b;
+  border-radius: 14px;
+  background: #1c1a1a;
+  box-shadow: 0 6px 24px #0009;
+}
+.wb-dock .lk-control-bar { border: 0; padding: .5rem; }
+.wb-fullscreen {
+  position: absolute; top: .65rem; right: .65rem;
+  background: #111e; color: white; padding: .55rem .75rem;
+  border: 1px solid #888; border-radius: 7px; font-size: .85rem;
+}
+.wb-gallery figure:fullscreen, .wb-gallery figure.wb-expanded {
+  background: #000; width: 100%; height: 100%;
+}
+.wb-gallery figure.wb-expanded { position: fixed; inset: 0; z-index: 9999; }
+.wb-gallery figure:fullscreen video, .wb-gallery figure.wb-expanded video {
+  width: 100%; height: 100%; max-height: none; object-fit: contain;
+}
+@media (max-width: 780px) {
+  body:has(.wb-dock) .chatbot { bottom: 9rem; }
 }

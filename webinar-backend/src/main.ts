@@ -62,7 +62,11 @@ class Webinar {
         result = {room,url,token:await token.toJwt()};
       } else if (action === 'role') result = {admin:!!guest?.admin};
       else if (!guest?.admin) throw new ForbiddenException();
-      else if (action === 'stop') {
+      else if (action === 'pin') {
+        if (typeof body.target !== 'string') throw new BadRequestException();
+        if (body.target) await rooms.getParticipant(room, body.target);
+        await rooms.updateRoomMetadata(room, body.target);
+      } else if (action === 'stop') {
         try { await rooms.deleteRoom(room); } catch (error) {
           if (!(error instanceof ServerError && error.code === 'not_found')) throw error;
         }
