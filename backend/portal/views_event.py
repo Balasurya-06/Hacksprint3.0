@@ -4,7 +4,7 @@ import os
 import time
 
 from django.core import serializers
-from django.db import IntegrityError, connection, transaction
+from django.db import connection, transaction
 from django.db.models import Avg, Count
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
@@ -200,10 +200,10 @@ def my_certificate(request):
     _require_certificate_open(member)
     if not Feedback.objects.filter(member=member).exists():
         raise ApiError("Please send your feedback first.", 403)
-    try:
-        cert, _ = Certificate.objects.get_or_create(member=member)
-    except IntegrityError:
-        cert = Certificate.objects.get(member=member)
+    with transaction.atomic():
+        cert, created = Certificate.objects.get_or_create(member=member)
+        audit(request, "certificate_generated", member.email, code=cert.code,
+              name=member.name, team_name=member.team.name, round="final", created=created)
     return JsonResponse(_certificate_dict(cert))
 
 
@@ -240,11 +240,14 @@ def first_round_certificate(request):
     }
     if not EventConfig.load().first_round_open:
         raise ApiError("Certificate downloads aren't open yet. Please check back soon.", 403)
-    cert, _ = FirstRoundCertificate.objects.update_or_create(
-        person_key=f"{name.casefold()}|{team_name.casefold()}"[:170],
-        defaults=feedback,
-        create_defaults={"name": name, "team_name": team_name, **feedback},
-    )
+    with transaction.atomic():
+        cert, created = FirstRoundCertificate.objects.update_or_create(
+            person_key=f"{name.casefold()}|{team_name.casefold()}"[:170],
+            defaults=feedback,
+            create_defaults={"name": name, "team_name": team_name, **feedback},
+        )
+        audit(request, "first_round_certificate_generated", f"{cert.name} / {cert.team_name}",
+              code=cert.code, name=cert.name, team_name=cert.team_name, round="first", created=created)
     return JsonResponse(_first_round_dict(cert))
 
 

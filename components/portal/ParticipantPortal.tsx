@@ -125,8 +125,8 @@ export default function ParticipantPortal() {
     <div className="ops-app">
       <header className="ops-portal-bar">
         <Brand sub="Participant dashboard" />
-        <Link href="/#results" className="ops-btn ops-btn--sm">
-          See results
+        <Link href="/shortlisted" className="ops-btn ops-btn--sm">
+          Shortlisted teams
         </Link>
       </header>
       <main className="ops-portal ops-portal--center">
