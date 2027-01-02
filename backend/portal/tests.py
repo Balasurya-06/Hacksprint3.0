@@ -543,6 +543,23 @@ class CoordinatorAndRulesTests(Base):
         r = self.post(arun, f"/api/me/team/members/{self.m2.id}", {"name": "New", "email": "new@example.com", "phone": "9000000000"}, "patch")
         self.assertEqual(r.status_code, 403)
 
+    def test_single_shortlist_team(self):
+        admin = self.login_staff()
+        url = "/api/admin/teams"
+        Team.objects.create(code="WAIT-1", name="Waiting Team", status=Team.Status.WAITLIST)
+        body = {"announcement": True, "code": "007", "name": "Fast Track", "college": "KAHE"}
+        self.assertEqual(self.post(admin, url, {**body, "college": ""}).status_code, 400)
+        created = self.post(admin, url, body)
+        self.assertEqual(created.status_code, 201, created.content)
+        self.assertEqual(self.post(admin, url, body).status_code, 409)
+        preview = admin.get("/api/admin/results/preview").json()["shortlisted"]
+        self.assertEqual(preview[-1], {"code": "007", "name": "Fast Track", "college": "KAHE"})
+        self.assertIn(self.team.code, [row["code"] for row in preview])
+        self.assertIn("WAIT-1", [row["code"] for row in admin.get("/api/admin/results/preview").json()["waitlist"]])
+        team_id = created.json()["team"]["id"]
+        self.assertEqual(self.post(admin, f"{url}/{team_id}", {}, "delete").status_code, 200)
+        self.assertEqual(admin.get("/api/admin/results/preview").json()["shortlisted"], preview[:-1])
+
     def test_result_sheet_in_upload_order(self):
         from io import BytesIO
         from openpyxl import load_workbook

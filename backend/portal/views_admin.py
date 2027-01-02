@@ -8,7 +8,7 @@ from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, Max, Prefetch, Q
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 
@@ -297,14 +297,25 @@ def teams(request):
     require_perm(request, "teams_edit")
     data = read_json(request)
     fields = _team_fields(data)
+    announcement = data.get("announcement") is True
+    if announcement:
+        fields["code"] = clean_text(data.get("code"), "Team ID", max_len=16).upper()
+        fields["college"] = clean_text(data.get("college"), "College name", max_len=120)
+        fields["status"] = Team.Status.SHORTLISTED
+        if data.get("members"):
+            raise ApiError("Upload team members separately.")
     raw_members = data.get("members") or []
-    if not isinstance(raw_members, list) or not 1 <= len(raw_members) <= settings.HS_MAX_TEAM_SIZE:
+    if not isinstance(raw_members, list) or not (0 if announcement else 1) <= len(raw_members) <= settings.HS_MAX_TEAM_SIZE:
         raise ApiError(f"A team needs 1 to {settings.HS_MAX_TEAM_SIZE} members.")
     members = [_member_input(m if isinstance(m, dict) else {}) for m in raw_members]
     if len({m["email"] for m in members}) != len(members):
         raise ApiError("Two members have the same email.")
     try:
         with transaction.atomic():
+            if announcement:
+                SiteConfig.objects.select_for_update().get(pk=SiteConfig.load().pk)
+                last = Team.objects.aggregate(last=Max("announcement_order"))["last"]
+                fields["announcement_order"] = (last or 0) + 1
             team = Team.objects.create(code=fields.pop("code", None) or Team.next_code(), **fields)
             for i, m in enumerate(members):
                 Member.objects.create(team=team, is_leader=(i == 0), **m)
@@ -519,6 +530,9 @@ def import_teams(request):
             g["status"] = ""
         else:
             fill = name_only.pop(name_key, None)
+            if fill and fill.announcement_order is not None and code != fill.code:
+                errors.append(f"{label}: use the original shortlisted Team ID.")
+                continue
         if fill is None and name_key in existing_names:
             errors.append(f"{label}: a team with this name already exists.")
             continue
@@ -972,8 +986,10 @@ def audit_log(request):
 def team_template(request):
     results = request.GET.get("results") == "1"
     pending = None
-    if not results and SiteConfig.load().uses_shortlist_sheet:
-        pending = Team.objects.filter(announcement_order__isnull=False, status=Team.Status.SHORTLISTED, members__isnull=True).order_by("announcement_order")
+    if not results:
+        candidates = Team.objects.filter(announcement_order__isnull=False, status=Team.Status.SHORTLISTED, members__isnull=True).order_by("announcement_order")
+        if SiteConfig.load().uses_shortlist_sheet or candidates.exists():
+            pending = candidates
     response = HttpResponse(build_team_template(results=results, pending=pending), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     filename = "shortlist" if results else "members"
     response["Content-Disposition"] = f'attachment; filename="hacksprint-{filename}.xlsx"'

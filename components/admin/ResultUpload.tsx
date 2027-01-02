@@ -5,23 +5,64 @@ import { api, errorText } from "@/lib/api";
 import { Modal, Notice } from "./shared";
 
 export default function ResultUpload({ onImported }: { onImported: () => void }) {
+  const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   return (
     <div className="ops-form">
-      <b>Upload the announcement list</b>
+      <b>Manage the announcement list</b>
       <p className="ops-small">Enter Team ID, Team Name and College Name in announcement order. Importing replaces the public shortlist and updates live results immediately. Add members later under Teams &amp; members.</p>
       <div className="ops-actions">
+        <button type="button" className="ops-btn" onClick={() => setAdding(true)}>+ Add one team</button>
         <a className="ops-btn" href="/api/admin/teams/template.xlsx?results=1">Download shortlist template</a>
         <button className="ops-btn ops-btn--primary" onClick={() => setOpen(true)}>Upload filled template</button>
       </div>
       {message && <Notice kind="ok" onClose={() => setMessage("")}>{message}</Notice>}
+      {adding && <AddTeam onClose={() => setAdding(false)} onAdded={(name) => {
+        setAdding(false);
+        setMessage(`Added ${name} to the shortlist.`);
+        onImported();
+      }} />}
       {open && <ImportModal results onClose={() => setOpen(false)} onDone={(text) => {
         setOpen(false);
         setMessage(text);
         onImported();
       }} />}
     </div>
+  );
+}
+
+function AddTeam({ onClose, onAdded }: { onClose: () => void; onAdded: (name: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <Modal title="Add one shortlisted team" onClose={onClose}>
+      <form className="ops-form" onSubmit={async (event) => {
+        event.preventDefault();
+        const fields = Object.fromEntries(new FormData(event.currentTarget));
+        setBusy(true);
+        setError("");
+        try {
+          const { team } = await api<{ team: { name: string } }>("admin/teams", {
+            body: { ...fields, announcement: true },
+          });
+          onAdded(team.name);
+        } catch (err) {
+          setError(errorText(err));
+          setBusy(false);
+        }
+      }}>
+        <label className="ops-field">Team ID<input className="ops-input" name="code" required maxLength={16} /></label>
+        <label className="ops-field">Team name<input className="ops-input" name="name" required minLength={2} maxLength={80} /></label>
+        <label className="ops-field">College name<input className="ops-input" name="college" required maxLength={120} /></label>
+        <p className="ops-small">This team will appear at the end of the shortlist. Live results update immediately.</p>
+        {error && <Notice kind="error">{error}</Notice>}
+        <div className="ops-actions">
+          <button type="button" className="ops-btn" onClick={onClose}>Cancel</button>
+          <button className="ops-btn ops-btn--primary" disabled={busy}>{busy ? "Adding..." : "Add team"}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

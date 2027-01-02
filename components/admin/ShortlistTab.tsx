@@ -3,11 +3,13 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
 import ResultsCard from "./ResultsCard";
-import { Notice } from "./shared";
+import DeleteTeamModal from "./DeleteTeamModal";
+import { Notice, type AdminTeam } from "./shared";
 
-type Team = { id: number; code: string; college: string; announcement_order: number | null; name: string; status: "shortlisted" | "waitlist" | "withdrawn" };
+type Team = AdminTeam & { college: string; announcement_order: number | null };
 
 export default function ShortlistTab() {
+  const [deleting, setDeleting] = useState<Team | null>(null);
   const [teams, setTeams] = useState<Team[] | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(async () => {
@@ -25,23 +27,27 @@ export default function ShortlistTab() {
 
   return (
     <>
+      {deleting && <DeleteTeamModal team={deleting} isAdmin onClose={() => setDeleting(null)} onDeleted={() => {
+        setDeleting(null);
+        setTeams((rows) => rows?.filter((row) => row.id !== deleting.id) ?? null);
+      }} />}
       <ResultsCard onTeamsAdded={load} />
       <div className="ops-card ops-form">
         <div className="ops-actions" style={{ justifyContent: "space-between" }}>
-          <h2 className="ops-h2">Edit shortlisted team names</h2>
+          <h2 className="ops-h2">Manage shortlisted teams</h2>
           <a href="/results" className="ops-btn ops-btn--sm" target="_blank" rel="noopener noreferrer">View shortlist ↗</a>
         </div>
         <p className="ops-small">Only shortlisted teams appear on the public list once results are published. Removing a team from the shortlist keeps its member records.</p>
         {error && <Notice kind="error">{error}<button className="ops-btn ops-btn--sm" onClick={load}>Retry</button></Notice>}
         {!teams && !error && <div className="ops-spinner" aria-label="Loading teams" />}
-        {teams?.length === 0 && <div className="ops-empty">Upload the template above to get started.</div>}
-        {teams?.map((team) => <TeamNameRow key={team.id} team={team} onSaved={(updated) => setTeams((rows) => rows?.map((row) => row.id === updated.id ? updated : row) ?? null)} />)}
+        {teams?.length === 0 && <div className="ops-empty">Add one team or upload the template above.</div>}
+        {teams?.map((team) => <TeamNameRow key={team.id} team={team} onDelete={() => setDeleting(team)} onSaved={(updated) => setTeams((rows) => rows?.map((row) => row.id === updated.id ? updated : row) ?? null)} />)}
       </div>
     </>
   );
 }
 
-function TeamNameRow({ team, onSaved }: { team: Team; onSaved: (team: Team) => void }) {
+function TeamNameRow({ team, onSaved, onDelete }: { team: Team; onDelete: () => void; onSaved: (team: Team) => void }) {
   const [name, setName] = useState(team.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -73,6 +79,7 @@ function TeamNameRow({ team, onSaved }: { team: Team; onSaved: (team: Team) => v
         <button type="button" className="ops-btn" disabled={busy || name.trim().length < 2} onClick={() => save(team.status === "shortlisted" ? "withdrawn" : "shortlisted")}>
           {team.status === "shortlisted" ? "Remove from shortlist" : "Add to shortlist"}
         </button>
+        <button type="button" className="ops-btn ops-btn--danger" disabled={busy} onClick={onDelete}>Delete team</button>
         {message && <span role="status" className="ops-small">{message}</span>}
       </div>
       {error && <Notice kind="error">{error}</Notice>}

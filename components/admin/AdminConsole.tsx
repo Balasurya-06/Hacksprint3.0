@@ -152,6 +152,7 @@ export default function AdminConsole() {
           {active?.id === "preview" && (
             <>
               <ResultPreview editable={can("teams_edit")} />
+              {can(null) && <button type="button" className="ops-btn" onClick={() => openTab("shortlist")}>Edit or delete a team</button>}
             </>
           )}
           {active?.id === "payments" && <PaymentsTab can={can} />}
