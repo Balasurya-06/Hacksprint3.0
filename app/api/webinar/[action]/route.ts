@@ -1,4 +1,4 @@
-const commands = new Set(["start", "stop", "join", "role", "promote", "restrict", "pin", "hand", "chat-send", "chat-edit", "chat-delete", "chat-pin"]);
+const commands = new Set(["watch","watch-pulse","watch-leave","start", "stop", "join", "role", "promote", "restrict", "pin", "hand", "chat-send", "chat-edit", "chat-delete", "chat-pin"]);
 
 async function forward(request: Request, context: { params: Promise<{ action: string }> }) {
   const { action } = await context.params;

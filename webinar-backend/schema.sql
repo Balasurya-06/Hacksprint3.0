@@ -15,3 +15,12 @@ CREATE TABLE IF NOT EXISTS webinar_message (
 );
 ALTER TABLE webinar_message ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS webinar_message_recent ON webinar_message(room, created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS webinar_viewer (
+  room text NOT NULL,
+  visit uuid NOT NULL,
+  identity text NOT NULL,
+  name text NOT NULL,
+  seen timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(room, visit)
+);

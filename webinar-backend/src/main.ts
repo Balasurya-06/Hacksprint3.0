@@ -55,7 +55,17 @@ class Webinar {
       if (action === 'join') await db.query('INSERT INTO webinar_guest(room,identity) VALUES($1,$2) ON CONFLICT DO NOTHING',[room,identity]);
       const guest = (await db.query('SELECT * FROM webinar_guest WHERE room=$1 AND identity=$2',[room,identity])).rows[0];
       let result: object = {room};
-      if (action === 'join') {
+      if (['watch','watch-pulse','watch-leave'].includes(action)) {
+        if (!body.id || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.id)) throw new BadRequestException();
+        if (action === 'watch') {
+          if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 80) throw new BadRequestException();
+          await db.query('INSERT INTO webinar_viewer(room,visit,identity,name) VALUES($1,$2,$3,$4)',[room,body.id,identity,body.name.trim()]);
+        } else {
+          const sql = action === 'watch-leave' ? 'DELETE FROM webinar_viewer' : 'UPDATE webinar_viewer SET seen=now()';
+          const change = await db.query(sql+' WHERE room=$1 AND visit=$2 AND identity=$3',[room,body.id,identity]);
+          if (!change.rowCount && action === 'watch-pulse') throw new ConflictException('Viewing session ended');
+        }
+      } else if (action === 'join') {
         if (typeof body.name !== 'string' || !body.name.trim()) throw new BadRequestException();
         await db.query('UPDATE webinar_guest SET display_name=$3 WHERE room=$1 AND identity=$2',[room,identity,body.name.trim().slice(0,80)]);
         const token = new AccessToken(key,secret,{identity,name:body.name.trim().slice(0,80),ttl:'2m'});
@@ -87,7 +97,9 @@ class Webinar {
         // Every pinned message, plus the latest 100 others.
         const recent = await db.query(`SELECT id,author,body,revision,pinned FROM webinar_message WHERE room=$1 AND (pinned OR id IN
           (SELECT id FROM webinar_message WHERE room=$1 AND NOT pinned ORDER BY created_at DESC,id DESC LIMIT 100)) ORDER BY created_at,id`,[room]);
-        result = {admin:!!guest.admin,messages:recent.rows};
+        const viewers = guest.admin ? (await db.query(`SELECT visit AS id,name FROM webinar_viewer
+          WHERE room=$1 AND seen > now()-interval '90 seconds' ORDER BY name,visit`,[room])).rows : undefined;
+        result = {admin:!!guest.admin,messages:recent.rows,viewers};
       }
       else if (action === 'hand') {
         if (!guest) throw new ForbiddenException();
@@ -105,6 +117,7 @@ class Webinar {
           if (!(error instanceof ServerError && error.code === 'not_found')) throw error;
         }
         await db.query('UPDATE webinar_state SET room=NULL');
+        await db.query('DELETE FROM webinar_viewer WHERE room=$1',[room]);
         await db.query('DELETE FROM webinar_message WHERE room=$1',[room]);
         await db.query('DELETE FROM webinar_guest WHERE room=$1',[room]);
       } else if (action === 'promote' || action === 'restrict') {

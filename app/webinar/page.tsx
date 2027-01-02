@@ -6,13 +6,18 @@ import '@livekit/components-styles';
 import './webinar.css';
 import MeetingChat, { type ChatMessage } from './MeetingChat';
 
+const broadcastUrl = process.env.NEXT_PUBLIC_WEBINAR_STREAM_EMBED_URL;
+type Viewer = {id:string;name:string};
+type Visit = {room:string;id:string};
+
 async function command(action: string, data: object) {
   let session = sessionStorage.getItem('webinar-session');
   if (!session) {
     session = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,'0')).join('');
     sessionStorage.setItem('webinar-session',session);
   }
-  const response = await fetch('/api/webinar/'+action,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session},body:JSON.stringify(data)});
+  const response = await fetch('/api/webinar/'+action,{method:'POST',keepalive:action === 'watch-leave',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session},body:JSON.stringify(data)});
+  if (response.status === 409 && action === 'watch-pulse') return {ended:true};
   if (response.status === 409 && action.startsWith('chat-')) throw new Error('This message has changed. Reopen it to use the latest version.');
   if (!response.ok) throw new Error(response.status === 403 ? 'Access denied. Check your credentials or webinar role.' : 'The webinar request failed. Refresh and try again.');
   return response.json();
@@ -169,7 +174,7 @@ function Stage({room}:{room:string}) {
     </div>
   </section>;
 }
-function Moderation({room,report}:{room:string;report:(error:string)=>void}) {
+function Moderation({room,report,viewers}:{viewers:Viewer[];room:string;report:(error:string)=>void}) {
   const participants = useParticipants();
   const [search,setSearch] = useState('');
   const [target,setTarget] = useState('');
@@ -194,6 +199,9 @@ function Moderation({room,report}:{room:string;report:(error:string)=>void}) {
     <summary>Host controls</summary>
     <div className="wb-stack">
       <label className="wb-field">Find a participant<input type="search" placeholder="Search by name" value={search} onChange={e=>{setSearch(e.target.value);setListPage(0);setTarget('');}}/></label>
+      <details><summary>Watching the livestream ({viewers.length})</summary>
+        <ul style={{maxHeight:240,overflowY:'auto'}}>{viewers.filter(v=>v.name.toLowerCase().includes(search.trim().toLowerCase())).map(v=><li key={v.id}>{v.name}</li>)}</ul>
+      </details>
       <label className="wb-field">Participant<select value={selected?.identity || ''} onChange={e=>setTarget(e.target.value)}>
         <option value="">{matches.length ? 'Choose a participant' : 'No matches'}</option>
         {shown.map(p=><option key={p.identity} value={p.identity}>{p.name || 'Participant'} ({p.identity.slice(0,6)})</option>)}
@@ -232,6 +240,32 @@ export default function Webinar() {
   const [availability,setAvailability] = useState<'checking'|'ready'|'error'>('checking');
   const [joining,setJoining] = useState(false);
   const [messages,setMessages] = useState<ChatMessage[]>([]);
+  const [viewers,setViewers] = useState<Viewer[]>([]);
+  const [visit,setVisit] = useState<Visit|null>(null);
+  useEffect(()=>{
+    if (!visit) return;
+    let active = true;
+    const leave = () => {void command('watch-leave',visit).catch(()=>{});};
+    const onHide = (event:PageTransitionEvent) => {if (!event.persisted) leave();};
+    const pulse = async () => {
+      try {
+        const response = await command('watch-pulse',visit);
+        if (active && response.ended) {setVisit(null);setRoom(null);setAvailability('checking');}
+      } catch { /* Retry on the next heartbeat. */ }
+    };
+    const timer = setInterval(pulse,20000);
+    window.addEventListener('pagehide',onHide);
+    window.addEventListener('pageshow',pulse);
+    return ()=>{active=false;clearInterval(timer);window.removeEventListener('pagehide',onHide);window.removeEventListener('pageshow',pulse);leave();};
+  },[visit]);
+  async function watch() {
+    if (!room || !name.trim()) return;
+    setJoining(true);setMessage('');
+    const session = {room,id:crypto.randomUUID()};
+    try {await command('watch',{...session,name:name.trim()});setVisit(session);}
+    catch(e) {setMessage((e as Error).message);}
+    finally {setJoining(false);}
+  }
   const snapshot = useRef(0);
   const applied = useRef(0);
   const updateChat = useCallback(async(action:string,data:object)=>{
@@ -241,17 +275,19 @@ export default function Webinar() {
     if (version > applied.current) {
       applied.current = version;
       setAdmin(result.admin);
+      setViewers(result.viewers || []);
       setMessages(result.messages || []);
     }
   },[media]);
   const refresh = useCallback(async()=>{
     try {
+      if(visit) return;
       if(media) {await updateChat('role',{});return;}
       const response = await fetch('/api/webinar/status',{cache:'no-store'});
       if(!response.ok) throw Error();
       setRoom((await response.json()).room); setAvailability('ready');
     } catch {if (!media) setAvailability('error');}
-  },[media,updateChat]);
+  },[media,updateChat,visit]);
   useEffect(()=>{const first=setTimeout(refresh,0);const id=setInterval(refresh,10000);return ()=>{clearTimeout(first);clearInterval(id);};},[refresh]);
   async function enter(host:boolean) {
     setJoining(true); setMessage('');
@@ -267,17 +303,19 @@ export default function Webinar() {
   return <section className="webinar">
     <header className="wb-title"><h1>HackSprint <em>Webinar</em></h1><span role="status" className={'wb-status' + (live ? ' is-live' : '')}>{status}</span></header>
     {message && <p className="wb-notice" role="status">{message}</p>}
-    {media ? <LiveKitRoom token={media.token} serverUrl={media.url} connectOptions={{autoSubscribe:false}} connect audio={false} video={false} options={{adaptiveStream:true,dynacast:true}} onError={e=>setMessage(e.message)} onDisconnected={()=>{applied.current = ++snapshot.current;setMessages([]);setMedia(null);setAdmin(false);setAvailability('checking');}} data-lk-theme="default" className="wb-room">
-      <Stage room={media.room}/><div className="wb-sidebar"><MeetingChat messages={messages} admin={admin} update={updateChat}/>{admin && <Moderation room={media.room} report={setMessage}/>}</div>
+    {visit && broadcastUrl ? <div className="wb-panel"><iframe title="Live webinar" src={broadcastUrl} allow="autoplay; fullscreen" allowFullScreen style={{width:'100%',aspectRatio:'16 / 9',border:0}}/>
+      <button onClick={()=>setVisit(null)}>Leave livestream</button></div> : media ? <LiveKitRoom token={media.token} serverUrl={media.url} connectOptions={{autoSubscribe:false}} connect audio={false} video={false} options={{adaptiveStream:true,dynacast:true}} onError={e=>setMessage(e.message)} onDisconnected={()=>{applied.current = ++snapshot.current;setMessages([]);setMedia(null);setAdmin(false);setAvailability('checking');}} data-lk-theme="default" className="wb-room">
+      <Stage room={media.room}/><div className="wb-sidebar"><MeetingChat messages={messages} admin={admin} update={updateChat}/>{admin && <Moderation viewers={viewers} room={media.room} report={setMessage}/>}</div>
     </LiveKitRoom> : <div className="wb-lobby">
       <div className="wb-cover"><div><span>HackSprint 3.0 · Vimani</span><h2>Webinar lobby</h2></div></div>
       <div className="wb-entry wb-panel">
         <h2>Join the webinar</h2>
         <p>{live ? 'The host is live. Enter your name to join.' : availability === 'error' ? 'We couldn’t check the room status.' : availability === 'checking' ? 'Checking whether the room is open…' : 'You can join as soon as the host opens the room.'}</p>
         {availability === 'error' && <button className="wb-retry" onClick={()=>void refresh()}>Retry status</button>}
-        <form onSubmit={e=>{e.preventDefault();void enter(false);}}>
+        <form onSubmit={e=>{e.preventDefault();if (broadcastUrl) void watch(); else void enter(false);}}>
           <label className="wb-field">Display name<input autoComplete="nickname" placeholder="Your name" required value={name} maxLength={80} onChange={e=>setName(e.target.value)}/></label>
-          <button className="wb-primary" disabled={!live || !name.trim() || joining}>{joining ? 'Joining…' : 'Join webinar'}</button>
+          <button className="wb-primary" disabled={!live || !name.trim() || joining}>{joining ? 'Joining…' : broadcastUrl ? 'Watch livestream' : 'Join webinar'}</button>
+          {broadcastUrl && <button type="button" disabled={!live || !name.trim() || joining} onClick={()=>void enter(false)}>Join interactive room</button>}
         </form>
         <details className="wb-host-login"><summary>Host access</summary>
           <form onSubmit={e=>{e.preventDefault();void enter(true);}}>

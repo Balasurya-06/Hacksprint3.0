@@ -8,6 +8,15 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "assets.devfolio.co" },
     ],
   },
+  async redirects() {
+    return [
+      {
+        source: "/portal",
+        destination: "/",
+        permanent: true,
+      },
+    ];
+  },
   /* ── Make PDFs download directly without browser permission prompt ── */
   async headers() {
     return [
