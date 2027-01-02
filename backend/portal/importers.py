@@ -231,7 +231,7 @@ def _team_rows_long(rows: list[dict]) -> list[dict]:
 
 
 # ── Excel template ─────────────────────────────────────────────────────
-def build_team_template(*, results=False) -> bytes:
+def build_team_template(*, results=False, pending=None) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.worksheet.datavalidation import DataValidation
@@ -242,6 +242,24 @@ def build_team_template(*, results=False) -> bytes:
     headers = ["Team ID", "Team Name", "College", "Track", "Team Status", "Lead Name", "Lead Email", "Lead Phone"]
     for i in range(2, MAX_MEMBERS + 1):
         headers += [f"Member {i} Name", f"Member {i} Email", f"Member {i} Phone"]
+    if results or pending is not None:
+        headers[:5] = ["Team ID", "Team Name", "College Name"]
+        ws.append(headers[:3] if results else headers)
+        ws.freeze_panes = "C2"
+        ws.row_dimensions[1].height = 28
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="BE1628")
+            ws.column_dimensions[cell.column_letter].width = 20 if cell.column == 1 else 34
+        for index, team in enumerate(pending or [], 2):
+            for col, value in enumerate((team.code, team.name, team.college), 1):
+                cell = ws.cell(index, col, value)
+                cell.data_type = "s"
+        for row in range(2, max(502, ws.max_row + 1)):
+            ws.cell(row, 1).number_format = "@"
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
     ws.append(headers)
     ws.append(["HS-001", "Code Crusaders", "Karpagam Academy of Higher Education", "AgroTech", "shortlisted",
                "Arun Kumar", "arun.kumar@example.com", "9876543210", "Bala S", "bala.s@example.com", "9876500001",
@@ -285,10 +303,6 @@ def build_team_template(*, results=False) -> bytes:
         "• Upload in the organiser console: Teams & members → Import → Check file → Import.",
         "• Nothing is saved if any row has a problem. The checker lists exactly which rows to fix.",
     ]
-    if results:
-        ws.delete_rows(2, 3)
-        lines[2] = "One row per team in announcement order. Only Team ID and Team Name are needed for results."
-        lines[-2] = "Upload under Result reveal preview, check the file, then import."
     for line in lines:
         info.append([line])
     info["A1"].font = Font(bold=True, size=14, color="E5191F")

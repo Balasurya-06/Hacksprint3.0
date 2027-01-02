@@ -122,8 +122,8 @@ export default function TeamsTab({ can }: { can: Can }) {
         </select>
         {canEdit && (
           <>
-            <a className="ops-btn" href="/api/admin/teams/template.xlsx">⬇ Excel template</a>
-            <button className="ops-btn" onClick={() => setModal({ kind: "import" })}>Import Excel / CSV</button>
+            <a className="ops-btn" href="/api/admin/teams/template.xlsx">⬇ Member template</a>
+            <button className="ops-btn" onClick={() => setModal({ kind: "import" })}>Upload members</button>
             <button className="ops-btn ops-btn--primary" onClick={() => setModal({ kind: "addTeam" })}>+ Team</button>
           </>
         )}
@@ -238,7 +238,7 @@ export default function TeamsTab({ can }: { can: Can }) {
           )}
         </div>
       ))}
-      {teams && shown.length === 0 && <div className="ops-empty">No teams match. Import your shortlist to get started.</div>}
+      {teams && shown.length === 0 && <div className="ops-empty">No teams match. Upload the announcement sheet under Shortlisted teams.</div>}
 
       {modal?.kind === "import" && <ImportModal onClose={() => setModal(null)} onDone={(n) => { setModal(null); setMsg(n); load(); }} />}
       {modal?.kind === "addTeam" && <TeamModal onClose={() => setModal(null)} onSaved={() => { setModal(null); setMsg("Team created."); load(); }} />}

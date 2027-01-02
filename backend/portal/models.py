@@ -15,6 +15,7 @@ def new_pass_code() -> str:
 class SiteConfig(models.Model):
     """Single row of switches the organisers control from the dashboard."""
 
+    uses_shortlist_sheet = models.BooleanField(default=False)
     results_published = models.BooleanField(default=False)
     # When every team's result goes public at once. Empty = HS_RESULTS_REVEAL_AT.
     results_at = models.DateTimeField(null=True, blank=True)
@@ -64,6 +65,8 @@ class Team(models.Model):
 
     code = models.CharField(max_length=16, unique=True)
     name = models.CharField(max_length=80)
+    college = models.CharField(max_length=120, blank=True, default="")
+    announcement_order = models.PositiveIntegerField(null=True, blank=True)
     name_key = models.CharField(max_length=80, unique=True, editable=False)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.SHORTLISTED, db_index=True)
     track = models.CharField(max_length=60, blank=True, default="")

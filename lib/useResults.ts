@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "./api";
 
-export type ResultTeam = { code: string; name: string; track: string };
+export type ResultTeam = { code: string; name: string; college: string; track?: string };
 export type Results = {
   published: boolean;
   shortlisted: ResultTeam[];

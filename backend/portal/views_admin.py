@@ -238,6 +238,8 @@ def _team_dict(team: Team, show_medical: bool = False) -> dict:
         "id": team.id,
         "code": team.code,
         "name": team.name,
+        "college": team.college,
+        "announcement_order": team.announcement_order,
         "status": team.status,
         "track": team.track,
         "notes": team.notes,
@@ -291,7 +293,7 @@ def _team_fields(data: dict, partial=False) -> dict:
 def teams(request):
     if request.method == "GET":
         show_medical = "medical" in staff_perms(request.user)
-        return JsonResponse({"teams": [_team_dict(t, show_medical) for t in _teams_qs().order_by("code")], "fee_inr": SiteConfig.load().fee_inr})
+        return JsonResponse({"uses_shortlist_sheet": SiteConfig.load().uses_shortlist_sheet, "teams": [_team_dict(t, show_medical) for t in _teams_qs().order_by("code")], "fee_inr": SiteConfig.load().fee_inr})
     require_perm(request, "teams_edit")
     data = read_json(request)
     fields = _team_fields(data)
@@ -437,13 +439,59 @@ def add_team_names(request):
     return JsonResponse({"added": len(new), "already_there": len(lines) - len(new)})
 
 
+@transaction.atomic
+def _import_shortlist(request, rows, dry_run):
+    if not rows or set(rows[0]) != {"teamid", "teamname", "collegename"}:
+        raise ApiError("Upload only Team ID, Team Name and College Name. Use Teams & members for member details.")
+    cfg = SiteConfig.objects.select_for_update().get(pk=SiteConfig.load().pk)
+    teams = list(Team.objects.select_for_update())
+    by_code = {t.code: t for t in teams}
+    by_name = {t.name_key: t for t in teams}
+    codes, names = set(), set()
+    errors, plan = [], []
+    for number, row in enumerate(rows, 2):
+        try:
+            code = clean_text(row.get("teamid", "").upper(), "Team ID", max_len=16)
+            name = clean_text(row.get("teamname"), "Team name", min_len=2, max_len=80)
+            college = clean_text(row.get("collegename"), "College name", max_len=120)
+            key = " ".join(name.lower().split())
+            if code in codes or key in names:
+                raise ApiError("Duplicate team ID or team name.")
+            if (code in by_code and by_code[code].name_key != key) or (key in by_name and by_name[key].code != code):
+                raise ApiError("The team ID and name conflict with an existing team.")
+            codes.add(code)
+            names.add(key)
+            plan.append({"code": code, "name": name, "college": college})
+        except ApiError as exc:
+            errors.append(f"Row {number}: {exc.message}")
+    if not dry_run and not errors:
+        Team.objects.filter(announcement_order__isnull=False).update(announcement_order=None)
+        for position, item in enumerate(plan, 1):
+            team = by_code.get(item["code"]) or Team(code=item["code"])
+            team.name = item["name"]
+            team.college = item["college"]
+            team.status = Team.Status.SHORTLISTED
+            team.announcement_order = position
+            team.save()
+        cfg.uses_shortlist_sheet = True
+        cfg.save(update_fields=["uses_shortlist_sheet"])
+        audit(request, "shortlist_imported", f"{len(plan)} teams")
+    return JsonResponse({
+        "dry_run": dry_run, "committed": not dry_run and not errors,
+        "teams": len(plan), "members": 0, "preview": plan, "errors": errors[:200],
+    }, status=422 if errors else 200)
+
+
 @api_view(["POST"])
 @staff_required("teams_edit")
 def import_teams(request):
     dry_run = request.POST.get("dry_run") == "1"
     rows = read_table(request.FILES.get("file"))
-    if request.POST.get("results") == "1" and (not rows or not {"teamid", "teamname"} <= rows[0].keys()):
-        raise ApiError("Upload a filled template with Team ID and Team Name columns.")
+    if request.POST.get("results") == "1":
+        return _import_shortlist(request, rows, dry_run)
+    members_only = SiteConfig.load().uses_shortlist_sheet
+    if members_only and (not rows or not {"teamid", "teamname"} <= rows[0].keys()):
+        raise ApiError("Use the member template with the shortlisted Team ID and Team Name.")
     require_id = any("teamid" in row for row in rows)
     groups = team_rows(rows)
     errors, plan = [], []
@@ -453,6 +501,7 @@ def import_teams(request):
     # Teams added by name only: the file fills in their members instead of clashing.
     name_only = {t.name_key: t for t in Team.objects.filter(members__isnull=True)}
     existing_codes = set(Team.objects.values_list("code", flat=True))
+    pending_by_code = {t.code: t for t in name_only.values() if t.announcement_order is not None and t.status == Team.Status.SHORTLISTED}
     for g in groups:
         label = f"Team '{g['team_name'] or '?'}' (row {g['row']})"
         try:
@@ -461,12 +510,19 @@ def import_teams(request):
             errors.append(f"{label}: {e.message}")
             continue
         name_key = " ".join(name.lower().split())
-        fill = name_only.pop(name_key, None)
+        code = g["team_code"].strip().upper()
+        if members_only:
+            fill = pending_by_code.pop(code, None)
+            if not fill or fill.name_key != name_key or not g["members"]:
+                errors.append(f"{label}: use a matching shortlisted ID and name, with member details. Each team can be filled once.")
+                continue
+            g["status"] = ""
+        else:
+            fill = name_only.pop(name_key, None)
         if fill is None and name_key in existing_names:
             errors.append(f"{label}: a team with this name already exists.")
             continue
         status = g["status"] if g["status"] in Team.Status.values else Team.Status.SHORTLISTED
-        code = (g["team_code"] or "").strip().upper()
         if (require_id and not code) or len(code) > 16:
             errors.append(f"{label}: enter a Team ID of 1 to 16 characters.")
             continue
@@ -476,6 +532,8 @@ def import_teams(request):
         members, bad = [], False
         for raw in g["members"]:
             try:
+                if members_only and not raw.get("college"):
+                    raw["college"] = fill.college
                 m = _member_input(raw)
             except ApiError as e:
                 errors.append(f"Row {raw['row']}: {e.message}")
@@ -912,8 +970,13 @@ def audit_log(request):
 @api_view(["GET"])
 @staff_required("teams_edit")
 def team_template(request):
-    response = HttpResponse(build_team_template(results=request.GET.get("results") == "1"), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    response["Content-Disposition"] = 'attachment; filename="hacksprint-shortlist-template.xlsx"'
+    results = request.GET.get("results") == "1"
+    pending = None
+    if not results and SiteConfig.load().uses_shortlist_sheet:
+        pending = Team.objects.filter(announcement_order__isnull=False, status=Team.Status.SHORTLISTED, members__isnull=True).order_by("announcement_order")
+    response = HttpResponse(build_team_template(results=results, pending=pending), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    filename = "shortlist" if results else "members"
+    response["Content-Disposition"] = f'attachment; filename="hacksprint-{filename}.xlsx"'
     return response
 
 

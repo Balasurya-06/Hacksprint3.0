@@ -11,7 +11,7 @@ export default function ResultsBoard() {
 
   const filter = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return (rows: TeamRow[]) => (needle ? rows.filter((t) => `${t.code} ${t.name}`.toLowerCase().includes(needle)) : rows);
+    return (rows: TeamRow[]) => (needle ? rows.filter((t) => `${t.code} ${t.name} ${t.college || ""}`.toLowerCase().includes(needle)) : rows);
   }, [q]);
 
   return (
@@ -69,7 +69,7 @@ export default function ResultsBoard() {
                 <code>Team ID / {t.code}</code>
                 <div>
                   <b>{t.name}</b>
-                  {t.track && <div className="ops-small">{t.track}</div>}
+                  {t.college && <div className="ops-small">{t.college}</div>}
                 </div>
               </div>
             ))}

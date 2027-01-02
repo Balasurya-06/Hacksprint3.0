@@ -551,11 +551,12 @@ class CoordinatorAndRulesTests(Base):
         response = admin.get("/api/admin/teams/template.xlsx?results=1")
         book = load_workbook(BytesIO(response.content))
         sheet = book.active
-        self.assertEqual([sheet["A1"].value, sheet["B1"].value], ["Team ID", "Team Name"])
+        self.assertEqual([c.value for c in sheet[1]], ["Team ID", "Team Name", "College Name"])
         self.assertIsNone(sheet["A2"].value)
         for row, code in enumerate(["Z-9", "001"], 2):
             sheet.cell(row, 1, code)
             sheet.cell(row, 2, "Team " + code)
+            sheet.cell(row, 3, "College " + code)
         stream = BytesIO()
         book.save(stream)
         for dry in ("1", "0"):
@@ -563,7 +564,24 @@ class CoordinatorAndRulesTests(Base):
             r = admin.post("/api/admin/teams/import", {"file": upload, "results": "1", "dry_run": dry})
             self.assertEqual(r.json()["committed"], dry == "0", r.content)
         teams = admin.get("/api/admin/results/preview").json()["shortlisted"]
-        self.assertEqual([t["code"] for t in teams[-2:]], ["Z-9", "001"])
+        self.assertEqual([t["code"] for t in teams], ["Z-9", "001"])
+        self.assertEqual(teams[1]["college"], "College 001")
+        self.assertFalse(Member.objects.filter(team__code="001").exists())
+        bad = SimpleUploadedFile("invalid.csv", b"Team ID,Team Name,College Name\n001,Team 001,\n")
+        self.assertEqual(admin.post("/api/admin/teams/import", {"file": bad, "results": "1"}).status_code, 422)
+        self.assertEqual(admin.get("/api/admin/results/preview").json()["shortlisted"], teams)
+        members = load_workbook(BytesIO(admin.get("/api/admin/teams/template.xlsx").content))
+        for row in [2, 3]:
+            self.assertEqual(members.active.cell(row, 1).value, teams[row-2]["code"])
+            members.active.cell(row, 4, "Team Leader")
+            members.active.cell(row, 5, f"leader{row}@example.com")
+            members.active.cell(row, 6, f"987654321{row}")
+        stream = BytesIO()
+        members.save(stream)
+        r = admin.post("/api/admin/teams/import", {"file": SimpleUploadedFile("members.xlsx", stream.getvalue())})
+        self.assertTrue(r.json()["committed"], r.content)
+        self.assertEqual(Member.objects.get(team__code="001").college, "College 001")
+        self.assertEqual(admin.get("/api/admin/results/preview").json()["shortlisted"], teams)
 
     def test_template_and_wide_import(self):
         admin = self.login_staff()

@@ -100,10 +100,15 @@ def latest_submission(member: Member) -> PaymentSubmission | None:
 def results_payload(cfg: SiteConfig, *, preview: bool = False) -> dict:
     """The full list once results are live (or for the admin preview). Before that: only the time, never a name."""
     live = preview or cfg.results_live()
-    teams = list(Team.objects.exclude(status=Team.Status.WITHDRAWN).order_by("pk")) if live else []
+    teams = []
+    if live:
+        if cfg.uses_shortlist_sheet:
+            teams = list(Team.objects.filter(status=Team.Status.SHORTLISTED, announcement_order__isnull=False).order_by("announcement_order"))
+        else:
+            teams = list(Team.objects.exclude(status=Team.Status.WITHDRAWN).order_by("pk"))
 
     def rows(status):
-        return [{"code": t.code, "name": t.name, "track": t.track} for t in teams if t.status == status]
+        return [{"code": t.code, "name": t.name, "college": t.college} for t in teams if t.status == status]
 
     return {
         "published": live,

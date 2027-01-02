@@ -20,7 +20,7 @@ export default function ResultReveal({ preview = false }: { preview?: boolean })
   const [replay, setReplay] = useState(0);
   if (live && data) {
     const needle = query.trim().toLowerCase();
-    const matches = (team: ResultTeam) => `${team.code} ${team.name}`.toLowerCase().includes(needle);
+    const matches = (team: ResultTeam) => `${team.code} ${team.name} ${team.college || ""}`.toLowerCase().includes(needle);
     const finalists = data.shortlisted.filter(matches);
     const reserves = data.waitlist.filter(matches);
     return (
@@ -168,7 +168,7 @@ function TeamGrid({ teams, waitlist = false }: { teams: ResultTeam[]; waitlist?:
         <li key={t.code} style={{ animationDelay: `${Math.min(i, 12) * 55}ms` }}>
           <code>{waitlist ? "Waitlist" : "Finalist"} &nbsp; / &nbsp; {t.code}</code>
           <b>{t.name}</b>
-          {t.track && <span>{t.track}</span>}
+          {t.college && <span>{t.college}</span>}
         </li>
       ))}
     </ul>

@@ -5,15 +5,17 @@ import { api, errorText } from "@/lib/api";
 import ResultsCard from "./ResultsCard";
 import { Notice } from "./shared";
 
-type Team = { id: number; code: string; name: string; status: "shortlisted" | "waitlist" | "withdrawn" };
+type Team = { id: number; code: string; college: string; announcement_order: number | null; name: string; status: "shortlisted" | "waitlist" | "withdrawn" };
 
 export default function ShortlistTab() {
   const [teams, setTeams] = useState<Team[] | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(async () => {
     try {
-      const result = await api<{ teams: Team[] }>("admin/teams");
-      setTeams(result.teams);
+      const result = await api<{ teams: Team[]; uses_shortlist_sheet: boolean }>("admin/teams");
+      setTeams(result.uses_shortlist_sheet
+        ? result.teams.filter((t) => t.announcement_order !== null).sort((a, b) => (a.announcement_order ?? 0) - (b.announcement_order ?? 0))
+        : result.teams);
       setError("");
     } catch (e) {
       setError(errorText(e));
@@ -63,7 +65,7 @@ function TeamNameRow({ team, onSaved }: { team: Team; onSaved: (team: Team) => v
   return (
     <form className="ops-form" onSubmit={submit} style={{ borderTop: "1px solid var(--line)", paddingTop: 14 }}>
       <label className="ops-field">
-        <span>{team.code} · {team.status}</span>
+        <span>{team.code} {team.college} · {team.status}</span>
         <input className="ops-input" required minLength={2} maxLength={80} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
       </label>
       <div className="ops-actions">
