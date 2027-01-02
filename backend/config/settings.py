@@ -249,8 +249,8 @@ if not DEBUG and HS_ADMIN_PASSWORD == HS_PARTICIPANT_PASSWORD:
     raise ImproperlyConfigured("ADMIN_COMMON_PASSWORD must be different from PARTICIPANT_COMMON_PASSWORD.")
 HS_ADMIN_EMAILS = [e.lower() for e in env_list("ADMIN_LOGIN_EMAILS")]
 # Default announcement time, used until the admin picks one in the console (Overview → Results).
-# Results stay hidden from the public until it passes, even after Publish. 5 Jan 2027, 5:00 PM IST.
-HS_RESULTS_REVEAL_AT = datetime.fromisoformat(env("RESULTS_REVEAL_AT", "2027-01-05T17:00:00+05:30"))
+# Results stay hidden from the public until it passes, even after Publish. 2 Jan 2027, 1:00 PM IST.
+HS_RESULTS_REVEAL_AT = datetime.fromisoformat(env("RESULTS_REVEAL_AT", "2027-01-02T13:00:00+05:30"))
 
 # Who gets an email when the site breaks (at most one per problem every 15 minutes). Empty = nobody.
 HS_ALERT_EMAILS = env_list("ERROR_ALERT_EMAILS") or HS_ADMIN_EMAILS

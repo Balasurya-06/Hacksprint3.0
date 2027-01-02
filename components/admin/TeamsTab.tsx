@@ -322,7 +322,7 @@ function MemberFields({ value, onChange }: { value: MemberForm; onChange: (v: Me
 }
 
 function TeamModal({ team, onClose, onSaved }: { team?: AdminTeam; onClose: () => void; onSaved: (t?: AdminTeam) => void }) {
-  const [form, setForm] = useState({ name: team?.name || "", status: team?.status || "shortlisted", track: team?.track || "", notes: team?.notes || "" });
+  const [form, setForm] = useState({ code: team?.code || "", name: team?.name || "", status: team?.status || "shortlisted", track: team?.track || "", notes: team?.notes || "" });
   const [members, setMembers] = useState<MemberForm[]>([{ ...emptyMember }]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -345,6 +345,7 @@ function TeamModal({ team, onClose, onSaved }: { team?: AdminTeam; onClose: () =
     <Modal title={team ? `Edit ${team.code}` : "New team"} onClose={onClose} wide={!team}>
       <form className="ops-form" onSubmit={submit}>
         <div className="ops-row">
+          <label className="ops-field"><span>Team ID</span><input className="ops-input" required pattern=".*\S.*" maxLength={16} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} /></label>
           <label className="ops-field"><span>Team name</span><input className="ops-input" required minLength={2} maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
           <label className="ops-field"><span>Track</span><input className="ops-input" maxLength={60} value={form.track} onChange={(e) => setForm({ ...form, track: e.target.value })} /></label>
           <label className="ops-field">
@@ -456,7 +457,7 @@ function RecordModal({ member, purpose, fee, onClose, onSaved }: { member: Admin
   );
 }
 
-type ImportResult = { dry_run: boolean; committed: boolean; teams: number; members: number; errors: string[]; preview: { name: string; status: string; members: string[] }[] };
+type ImportResult = { dry_run: boolean; committed: boolean; teams: number; members: number; errors: string[]; preview: { code: string; name: string; status: string; members: string[] }[] };
 
 function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (msg: string) => void }) {
   const [file, setFile] = useState<File | null>(null);
@@ -488,7 +489,7 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (msg: s
     <Modal title="Import shortlisted teams" onClose={onClose} wide>
       <div className="ops-form">
         <div className="ops-alert">
-          <b>Use the Excel template:</b> one row per team with Team Name, College, Track, Team Status, Lead Name / Email / Phone, and Member 2–5 Name / Email / Phone.{" "}
+          <b>Use the Excel template:</b> enter Team ID and Team Name for results only. For portal access, add College, Track, Team Status, Lead Name / Email / Phone, and Member 2–5 Name / Email / Phone.{" "}
           <a className="ops-link" href="/api/admin/teams/template.xlsx">Download template (.xlsx)</a>
         </div>
         <p className="ops-small">
@@ -510,7 +511,7 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (msg: s
               <div className="ops-table-wrap" style={{ maxHeight: 260, overflow: "auto" }}>
                 <table className="ops-table ops-table--cards">
                   <thead><tr><th>Team</th><th>Status</th><th>Members</th></tr></thead>
-                  <tbody>{result.preview.map((p) => <tr key={p.name}><td data-label="Team">{p.name}</td><td data-label="Status">{p.status}</td><td data-label="Members" className="ops-small">{p.members.join(", ")}</td></tr>)}</tbody>
+                  <tbody>{result.preview.map((p) => <tr key={p.name}><td data-label="Team"><code>{p.code}</code> {p.name}</td><td data-label="Status">{p.status}</td><td data-label="Members" className="ops-small">{p.members.join(", ")}</td></tr>)}</tbody>
                 </table>
               </div>
             )}

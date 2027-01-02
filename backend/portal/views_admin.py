@@ -270,6 +270,8 @@ def _member_input(data: dict) -> dict:
 
 def _team_fields(data: dict, partial=False) -> dict:
     out = {}
+    if "code" in data:
+        out["code"] = clean_text(str(data["code"] or "").upper(), "Team ID", max_len=16)
     if not partial or "name" in data:
         out["name"] = clean_text(data.get("name"), "Team name", max_len=80, min_len=2)
     if not partial or "status" in data:
@@ -301,11 +303,11 @@ def teams(request):
         raise ApiError("Two members have the same email.")
     try:
         with transaction.atomic():
-            team = Team.objects.create(code=Team.next_code(), **fields)
+            team = Team.objects.create(code=fields.pop("code", None) or Team.next_code(), **fields)
             for i, m in enumerate(members):
                 Member.objects.create(team=team, is_leader=(i == 0), **m)
     except IntegrityError:
-        raise ApiError("A team with that name, or a member with one of those emails, already exists.", 409)
+        raise ApiError("A team with that ID or name, or a member with one of those emails, already exists.", 409)
     audit(request, "team_created", team.code, name=team.name)
     return JsonResponse({"team": _team_dict(_team_by_id(team.id))}, status=201)
 
@@ -332,7 +334,7 @@ def team_detail(request, team_id: int):
     try:
         team.save()
     except IntegrityError:
-        raise ApiError("Another team already has that name.", 409)
+        raise ApiError("Another team already has that ID or name.", 409)
     audit(request, "team_updated", team.code, **fields)
     return JsonResponse({"team": _team_dict(_team_by_id(team.id))})
 
@@ -439,7 +441,9 @@ def add_team_names(request):
 @staff_required("teams_edit")
 def import_teams(request):
     dry_run = request.POST.get("dry_run") == "1"
-    groups = team_rows(read_table(request.FILES.get("file")))
+    rows = read_table(request.FILES.get("file"))
+    require_id = any("teamid" in row for row in rows)
+    groups = team_rows(rows)
     errors, plan = [], []
     seen_emails: set[str] = set()
     existing_emails = set(Member.objects.values_list("email", flat=True))
@@ -460,7 +464,11 @@ def import_teams(request):
             errors.append(f"{label}: a team with this name already exists.")
             continue
         status = g["status"] if g["status"] in Team.Status.values else Team.Status.SHORTLISTED
-        if not 1 <= len(g["members"]) <= settings.HS_MAX_TEAM_SIZE:
+        code = (g["team_code"] or "").strip().upper()
+        if (require_id and not code) or len(code) > 16:
+            errors.append(f"{label}: enter a Team ID of 1 to 16 characters.")
+            continue
+        if (not code and not g["members"]) or len(g["members"]) > settings.HS_MAX_TEAM_SIZE:
             errors.append(f"{label}: has {len(g['members'])} members (must be 1–{settings.HS_MAX_TEAM_SIZE}).")
             continue
         members, bad = [], False
@@ -483,7 +491,6 @@ def import_teams(request):
         if len(leaders) != 1:
             for i, m in enumerate(members):
                 m["is_leader"] = i == 0
-        code = (g["team_code"] or "").strip().upper()[:16]
         if code and code in existing_codes and not (fill and fill.code == code):
             errors.append(f"{label}: team code {code} already exists.")
             continue
@@ -495,7 +502,7 @@ def import_teams(request):
         "teams": len(plan),
         "members": sum(len(p["members"]) for p in plan),
         "errors": errors[:200],
-        "preview": [{"name": p["name"], "status": p["status"], "members": [m["name"] for m in p["members"]]} for p in plan[:200]],
+        "preview": [{"code": p["code"], "name": p["name"], "status": p["status"], "members": [m["name"] for m in p["members"]]} for p in plan[:200]],
     }
     if dry_run or errors:
         return JsonResponse({"dry_run": True, "committed": False, **summary}, status=200 if not errors else 422)

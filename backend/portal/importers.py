@@ -176,7 +176,7 @@ def _member_from(row: dict, prefix_options: tuple[str, ...], team_college: str) 
 
 def team_rows(rows: list[dict]) -> list[dict]:
     """→ [{row, team_name, team_code, status, track, members:[{row,name,email,phone,college,is_leader}]}]"""
-    if _is_wide(rows):
+    if _is_wide(rows) or all(set(row) <= {"teamid", "teamname", "teamcode", "teamstatus", "track"} for row in rows):
         return _team_rows_wide(rows)
     return _team_rows_long(rows)
 
@@ -239,16 +239,16 @@ def build_team_template() -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "Teams"
-    headers = ["Team Name", "College", "Track", "Team Status", "Lead Name", "Lead Email", "Lead Phone"]
+    headers = ["Team ID", "Team Name", "College", "Track", "Team Status", "Lead Name", "Lead Email", "Lead Phone"]
     for i in range(2, MAX_MEMBERS + 1):
         headers += [f"Member {i} Name", f"Member {i} Email", f"Member {i} Phone"]
     ws.append(headers)
-    ws.append(["Code Crusaders", "Karpagam Academy of Higher Education", "AgroTech", "shortlisted",
+    ws.append(["HS-001", "Code Crusaders", "Karpagam Academy of Higher Education", "AgroTech", "shortlisted",
                "Arun Kumar", "arun.kumar@example.com", "9876543210", "Bala S", "bala.s@example.com", "9876500001",
                "Charu M", "charu.m@example.com", "9876500002"])
-    ws.append(["Solo Hacker", "PSG College of Technology", "Open Innovation", "shortlisted",
+    ws.append(["HS-002", "Solo Hacker", "PSG College of Technology", "Open Innovation", "shortlisted",
                "Divya R", "divya.r@example.com", "9876500003"])
-    ws.append(["Null Pointers", "Kumaraguru College of Technology", "MedTech", "waitlist",
+    ws.append(["HS-003", "Null Pointers", "Kumaraguru College of Technology", "MedTech", "waitlist",
                "Ezhil V", "ezhil.v@example.com", "9876500004", "Farhan A", "farhan.a@example.com", "9876500005"])
     head_fill = PatternFill("solid", fgColor="E5191F")
     lead_fill = PatternFill("solid", fgColor="FBD5D6")
@@ -256,17 +256,17 @@ def build_team_template() -> bytes:
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = head_fill
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        ws.column_dimensions[cell.column_letter].width = 30 if col == 2 else 22
-        if 5 <= col <= 7:
+        ws.column_dimensions[cell.column_letter].width = 30 if col == 3 else 22
+        if 6 <= col <= 8:
             for r in range(2, 5):
                 ws.cell(row=r, column=col).fill = lead_fill
     ws.row_dimensions[1].height = 32
-    ws.freeze_panes = "B2"
+    ws.freeze_panes = "C2"
     status_rule = DataValidation(type="list", formula1='"shortlisted,waitlist"', allow_blank=True)
     ws.add_data_validation(status_rule)
-    status_rule.add("D2:D500")
+    status_rule.add("E2:E500")
     # Phone and email columns as text, so Excel doesn't turn numbers into 9.87E+09.
-    for col in range(5, len(headers) + 1):
+    for col in range(1, len(headers) + 1):
         for r in range(2, 501):
             ws.cell(row=r, column=col).number_format = "@"
 
@@ -275,7 +275,8 @@ def build_team_template() -> bytes:
         "HackSprint 3.0: shortlisted teams upload template",
         "",
         "• One row per team. Delete the 3 example rows before uploading.",
-        "• Team Name, Lead Name, Lead Email and Lead Phone are required. Members 2–5 are optional: leave unused columns empty.",
+        "• Team ID (unique, up to 16 characters) and Team Name are required.",
+        "For results only, leave members blank. Otherwise include Lead Name, Email and Phone. Members 2–5 are optional: leave unused columns empty.",
         "• Every email must be unique. Each person logs in to the participant portal with their own email.",
         "• Phone: 10-digit mobile number (with or without +91).",
         "• College: applies to everyone in the team.",

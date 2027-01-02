@@ -20,7 +20,7 @@ export default function ResultsBoard() {
         <div>
           <p className="ops-eyebrow">HackSprint 3.0 · Final round</p>
           <h1 className="ops-h1">
-            Shortlisted <span className="hs-accent">teams</span>
+            Final round <span className="hs-accent">results</span>
           </h1>
           <p className="ops-muted">Congratulations to every team that made it. Each member pays their own entry fee and gets a personal entry pass.</p>
         </div>
@@ -66,7 +66,7 @@ export default function ResultsBoard() {
           <div className="ops-results">
             {filter(data.shortlisted).map((t) => (
               <div className="ops-result" key={t.code}>
-                <code>{t.code}</code>
+                <code>Team ID / {t.code}</code>
                 <div>
                   <b>{t.name}</b>
                   {t.track && <div className="ops-small">{t.track}</div>}
@@ -88,10 +88,10 @@ export default function ResultsBoard() {
               <p className="ops-muted" style={{ marginBottom: 14 }}>
                 If a shortlisted team doesn&apos;t complete payment by the deadline, we&apos;ll contact these teams in order.
               </p>
-              <div className="ops-results">
+              <div className="ops-results ops-waitlist">
                 {filter(data.waitlist).map((t) => (
                   <div className="ops-result" key={t.code}>
-                    <code>{t.code}</code>
+                    <code>Team ID / {t.code}</code>
                     <b>{t.name}</b>
                   </div>
                 ))}

@@ -24,10 +24,10 @@ export default function ResultReveal({ preview = false }: { preview?: boolean })
             {preview ? "Preview · as the public will see it" : "Final round results are live"}
           </p>
           <h2 id={titleId} className="hs-title hs-title--xl">
-            The <span className="hs-accent">finalists.</span>
+            Meet the <span className="hs-accent">finalists.</span>
           </h2>
           <p className="rr-lead">
-            Congratulations to all <b>{data.shortlisted.length} teams</b> shortlisted for the HackSprint 3.0 final round. Every member can now log in to the participant dashboard to confirm their seat.
+            Congratulations to all <b>{data.shortlisted.length} teams</b> shortlisted for the HackSprint 3.0 final round. Once your email is registered, sign in to confirm your seat.
           </p>
           <TeamGrid teams={data.shortlisted} />
           {data.shortlisted.length === 0 && <p className="rr-hint">No shortlisted teams have been added yet.</p>}
@@ -68,7 +68,7 @@ export default function ResultReveal({ preview = false }: { preview?: boolean })
             Results{when && ` · ${when}`}
           </p>
           <h2 id={titleId} className="hs-title hs-title--xl">
-            The verdict drops <span className="hs-accent">{day}</span>
+            Finalists announced <span className="hs-accent">{day}</span>
           </h2>
           <p className="rr-lead">
             {when ? (
@@ -154,7 +154,7 @@ function TeamGrid({ teams, waitlist = false }: { teams: ResultTeam[]; waitlist?:
     <ul className={`rr-teams ${waitlist ? "rr-teams--wait" : ""}`}>
       {teams.map((t) => (
         <li key={t.code}>
-          <code>{t.code}</code>
+          <code>{waitlist ? "Waitlist" : "Finalist"} &nbsp; / &nbsp; {t.code}</code>
           <b>{t.name}</b>
           {t.track && <span>{t.track}</span>}
         </li>

@@ -9,9 +9,9 @@ export type CertificateData = { code: string; name: string; college: string; tea
 export const CERT_W = 2000;
 export const CERT_H = 1414;
 const SITE = "https://www.hacksprint.tech";
-const INK = "#17110f";
-const RED = "#c9141a";
-const SOFT = "#6b5d57";
+const INK = "#102c42";
+const RED = "#006c69";
+const SOFT = "#435969";
 
 /* Sponsors printed on every certificate, with the plate colour each logo file is made for. */
 const CERT_SPONSORS: { tier: Tier; label: string; plate: string }[] = [
@@ -62,16 +62,32 @@ export async function drawCertificate(canvas: HTMLCanvasElement, c: CertificateD
   ]);
 
   const cx = CERT_W / 2;
-  ctx.fillStyle = "#faf6ef";
+  ctx.fillStyle = "#fffdf5";
   ctx.fillRect(0, 0, CERT_W, CERT_H);
 
-  // Frame: a heavy red band top and bottom, a fine line inside.
-  ctx.fillStyle = RED;
-  ctx.fillRect(0, 0, CERT_W, 26);
-  ctx.fillRect(0, CERT_H - 26, CERT_W, 26);
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 3;
-  ctx.strokeRect(56, 78, CERT_W - 112, CERT_H - 156);
+  // Gold rules and layered corner ribbons.
+  ctx.strokeStyle = "#ae843f";
+  for (const inset of [50, 63]) {
+    ctx.lineWidth = inset === 50 ? 5 : 2;
+    ctx.strokeRect(inset, inset, CERT_W - inset * 2, CERT_H - inset * 2);
+  }
+  for (const x of [0, CERT_W]) {
+    for (const y of [0, CERT_H]) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(x ? -1 : 1, y ? -1 : 1);
+      [INK, "#d3a85a", RED].forEach((color, i) => {
+        const size = 230 - i * 52;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(size, 0);
+        ctx.lineTo(0, size * 0.72);
+        ctx.fill();
+      });
+      ctx.restore();
+    }
+  }
 
   const fit = (text: string, max: number, start: number, min: number, font: (px: number) => string) => {
     let px = start;
@@ -80,7 +96,7 @@ export async function drawCertificate(canvas: HTMLCanvasElement, c: CertificateD
   };
   const line = (text: string, y: number, color = SOFT) => {
     ctx.fillStyle = color;
-    ctx.fillText(text, cx, y);
+    ctx.fillText(text, cx, y, 1660);
   };
 
   // Logos on one centred row, on dark/white plates so each stays readable.
@@ -97,14 +113,14 @@ export async function drawCertificate(canvas: HTMLCanvasElement, c: CertificateD
 
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
-  ctx.font = `116px ${display}`;
+  ctx.font = "bold 84px Georgia, serif";
   line("CERTIFICATE OF PARTICIPATION", 384, INK);
   ctx.font = `500 34px ${body}`;
-  line("This is to certify that", 450);
+  line("Presented to", 450);
 
   fit(c.name.toUpperCase(), 1600, 136, 60, (px) => `${px}px ${display}`);
   line(c.name.toUpperCase(), 610, RED);
-  ctx.strokeStyle = "rgba(23,17,15,0.25)";
+  ctx.strokeStyle = "#ae843f";
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(cx - 620, 642);

@@ -547,6 +547,10 @@ class CoordinatorAndRulesTests(Base):
         admin = self.login_staff()
         r = admin.get("/api/admin/teams/template.xlsx")
         self.assertEqual(r.status_code, 200)
+        ids = SimpleUploadedFile("teams.csv", b"Team ID,Team Name\n007,Seven Stars\n")
+        result = admin.post("/api/admin/teams/import", {"file": ids})
+        self.assertTrue(result.json()["committed"], result.content)
+        self.assertTrue(Team.objects.filter(code="007", name="Seven Stars").exists())
         # The template itself (with its example rows) imports cleanly.
         up = SimpleUploadedFile("template.xlsx", r.content)
         r = admin.post("/api/admin/teams/import", {"file": up, "dry_run": "1"})
