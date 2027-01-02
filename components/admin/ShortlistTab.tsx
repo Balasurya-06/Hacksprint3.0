@@ -5,7 +5,7 @@ import { api, errorText } from "@/lib/api";
 import ResultsCard from "./ResultsCard";
 import { Notice } from "./shared";
 
-type Team = { id: number; name: string; status: "shortlisted" | "waitlist" | "withdrawn" };
+type Team = { id: number; code: string; name: string; status: "shortlisted" | "waitlist" | "withdrawn" };
 
 export default function ShortlistTab() {
   const [teams, setTeams] = useState<Team[] | null>(null);
@@ -27,12 +27,12 @@ export default function ShortlistTab() {
       <div className="ops-card ops-form">
         <div className="ops-actions" style={{ justifyContent: "space-between" }}>
           <h2 className="ops-h2">Edit shortlisted team names</h2>
-          <a href="/shortlisted" className="ops-btn ops-btn--sm" target="_blank" rel="noopener noreferrer">View shortlist ↗</a>
+          <a href="/results" className="ops-btn ops-btn--sm" target="_blank" rel="noopener noreferrer">View shortlist ↗</a>
         </div>
         <p className="ops-small">Only shortlisted teams appear on the public list once results are published. Removing a team from the shortlist keeps its member records.</p>
         {error && <Notice kind="error">{error}<button className="ops-btn ops-btn--sm" onClick={load}>Retry</button></Notice>}
         {!teams && !error && <div className="ops-spinner" aria-label="Loading teams" />}
-        {teams?.length === 0 && <div className="ops-empty">Add team names above to get started.</div>}
+        {teams?.length === 0 && <div className="ops-empty">Upload the template above to get started.</div>}
         {teams?.map((team) => <TeamNameRow key={team.id} team={team} onSaved={(updated) => setTeams((rows) => rows?.map((row) => row.id === updated.id ? updated : row) ?? null)} />)}
       </div>
     </>
@@ -63,7 +63,7 @@ function TeamNameRow({ team, onSaved }: { team: Team; onSaved: (team: Team) => v
   return (
     <form className="ops-form" onSubmit={submit} style={{ borderTop: "1px solid var(--line)", paddingTop: 14 }}>
       <label className="ops-field">
-        <span>Team name · {team.status}</span>
+        <span>{team.code} · {team.status}</span>
         <input className="ops-input" required minLength={2} maxLength={80} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
       </label>
       <div className="ops-actions">

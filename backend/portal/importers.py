@@ -231,7 +231,7 @@ def _team_rows_long(rows: list[dict]) -> list[dict]:
 
 
 # ── Excel template ─────────────────────────────────────────────────────
-def build_team_template() -> bytes:
+def build_team_template(*, results=False) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.worksheet.datavalidation import DataValidation
@@ -285,6 +285,10 @@ def build_team_template() -> bytes:
         "• Upload in the organiser console: Teams & members → Import → Check file → Import.",
         "• Nothing is saved if any row has a problem. The checker lists exactly which rows to fix.",
     ]
+    if results:
+        ws.delete_rows(2, 3)
+        lines[2] = "One row per team in announcement order. Only Team ID and Team Name are needed for results."
+        lines[-2] = "Upload under Result reveal preview, check the file, then import."
     for line in lines:
         info.append([line])
     info["A1"].font = Font(bold=True, size=14, color="E5191F")

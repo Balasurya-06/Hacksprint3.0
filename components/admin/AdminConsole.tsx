@@ -22,6 +22,7 @@ const AuditTab = dynamic(() => import("./AuditTab"), { loading });
 const StayTab = dynamic(() => import("./StayTab"), { loading });
 const MealsTab = dynamic(() => import("./MealsTab"), { loading });
 const FeedbackTab = dynamic(() => import("./FeedbackTab"), { loading });
+const ResultUpload = dynamic(() => import("./ResultUpload"), { loading });
 const ResultReveal = dynamic(() => import("@/components/ResultReveal"), { loading });
 
 type TabId = "shortlist" | "overview" | "preview" | "payments" | "teams" | "changes" | "receipts" | "medical" | "stay" | "checkin" | "meals" | "feedback" | "staff" | "settings" | "audit";
@@ -150,10 +151,7 @@ export default function AdminConsole() {
           {active?.id === "overview" && <OverviewTab go={(t) => openTab(t as TabId)} can={can} />}
           {active?.id === "preview" && (
             <>
-              <div className="ops-alert ops-alert--warn" style={{ marginBottom: 16 }}>
-                <b>Only the console can see this.</b> It&apos;s the list the public will get, using the teams under Teams &amp; members. The home page stays on its countdown until the time set under Overview.
-              </div>
-              <ResultReveal preview />
+              <ResultPreview editable={can("teams_edit")} />
             </>
           )}
           {active?.id === "payments" && <PaymentsTab can={can} />}
@@ -286,5 +284,17 @@ function StaffLogin({ onDone }: { onDone: () => void }) {
         </div>
       </main>
     </div>
+  );
+}
+
+function ResultPreview({ editable }: { editable: boolean }) {
+  const [revision, setRevision] = useState(0);
+  return (
+    <>
+      {editable && <div className="ops-card" style={{ marginBottom: 16 }}>
+        <ResultUpload onImported={() => setRevision((value) => value + 1)} />
+      </div>}
+      <ResultReveal key={revision} preview />
+    </>
   );
 }

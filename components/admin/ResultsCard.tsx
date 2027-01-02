@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
 import { formatIST } from "@/lib/useResults";
+import ResultUpload from "./ResultUpload";
 import { Notice } from "./shared";
 
 type Cfg = { config: { results_published: boolean; results_live: boolean; results_reveal_at: string } };
@@ -12,11 +13,10 @@ const IST_OFFSET = 5.5 * 3_600_000;
 const toInput = (iso: string) => new Date(new Date(iso).getTime() + IST_OFFSET).toISOString().slice(0, 16);
 const fromInput = (value: string) => `${value.slice(0, 16)}:00+05:30`;
 
-/** Admin only: paste the team names, pick the time, and every team goes public together. */
+/** Admin only: upload the team list, pick the time, and every team goes public together. */
 export default function ResultsCard({ onTeamsAdded }: { onTeamsAdded: () => void }) {
   const [cfg, setCfg] = useState<Cfg["config"] | null>(null);
   const [at, setAt] = useState("");
-  const [names, setNames] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
@@ -49,14 +49,6 @@ export default function ResultsCard({ onTeamsAdded }: { onTeamsAdded: () => void
     setAt(toInput(config.results_reveal_at));
     return config;
   };
-
-  const addNames = () =>
-    run(async () => {
-      const r = await api<{ added: number; already_there: number }>("admin/teams/names", { body: { names } });
-      setNames("");
-      onTeamsAdded();
-      return `Added ${r.added} team(s) as shortlisted.${r.already_there ? ` ${r.already_there} were already on the list.` : ""}`;
-    });
 
   const schedule = () => {
     const iso = fromInput(at);
@@ -103,17 +95,10 @@ export default function ResultsCard({ onTeamsAdded }: { onTeamsAdded: () => void
       {error && <Notice kind="error" onClose={() => setError("")}>{error}</Notice>}
 
       <div className="ops-grid ops-grid--2" style={{ alignItems: "start" }}>
+        <ResultUpload onImported={onTeamsAdded} />
         <div className="ops-form">
           <label className="ops-field">
-            <span>1. Paste shortlisted team names, one per line</span>
-            <textarea className="ops-textarea" rows={5} value={names} onChange={(e) => setNames(e.target.value)} placeholder={"Byte Busters\nCode Crusaders\nNull Pointers"} />
-          </label>
-          <button className="ops-btn" disabled={busy || !names.trim()} onClick={addNames}>Add teams</button>
-          <p className="ops-small">Names are enough for the results. Members can log in only after you import their details under Teams &amp; members; the file fills in these same teams.</p>
-        </div>
-        <div className="ops-form">
-          <label className="ops-field">
-            <span>2. Publish all teams at (India time)</span>
+            <span>Publish all teams at (India time)</span>
             <input className="ops-input" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
           </label>
           <div className="ops-actions">

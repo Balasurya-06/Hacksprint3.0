@@ -543,6 +543,28 @@ class CoordinatorAndRulesTests(Base):
         r = self.post(arun, f"/api/me/team/members/{self.m2.id}", {"name": "New", "email": "new@example.com", "phone": "9000000000"}, "patch")
         self.assertEqual(r.status_code, 403)
 
+    def test_result_sheet_in_upload_order(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        admin = self.login_staff()
+        response = admin.get("/api/admin/teams/template.xlsx?results=1")
+        book = load_workbook(BytesIO(response.content))
+        sheet = book.active
+        self.assertEqual([sheet["A1"].value, sheet["B1"].value], ["Team ID", "Team Name"])
+        self.assertIsNone(sheet["A2"].value)
+        for row, code in enumerate(["Z-9", "001"], 2):
+            sheet.cell(row, 1, code)
+            sheet.cell(row, 2, "Team " + code)
+        stream = BytesIO()
+        book.save(stream)
+        for dry in ("1", "0"):
+            upload = SimpleUploadedFile("results.xlsx", stream.getvalue())
+            r = admin.post("/api/admin/teams/import", {"file": upload, "results": "1", "dry_run": dry})
+            self.assertEqual(r.json()["committed"], dry == "0", r.content)
+        teams = admin.get("/api/admin/results/preview").json()["shortlisted"]
+        self.assertEqual([t["code"] for t in teams[-2:]], ["Z-9", "001"])
+
     def test_template_and_wide_import(self):
         admin = self.login_staff()
         r = admin.get("/api/admin/teams/template.xlsx")

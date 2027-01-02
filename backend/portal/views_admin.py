@@ -442,6 +442,8 @@ def add_team_names(request):
 def import_teams(request):
     dry_run = request.POST.get("dry_run") == "1"
     rows = read_table(request.FILES.get("file"))
+    if request.POST.get("results") == "1" and (not rows or not {"teamid", "teamname"} <= rows[0].keys()):
+        raise ApiError("Upload a filled template with Team ID and Team Name columns.")
     require_id = any("teamid" in row for row in rows)
     groups = team_rows(rows)
     errors, plan = [], []
@@ -910,7 +912,7 @@ def audit_log(request):
 @api_view(["GET"])
 @staff_required("teams_edit")
 def team_template(request):
-    response = HttpResponse(build_team_template(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response = HttpResponse(build_team_template(results=request.GET.get("results") == "1"), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     response["Content-Disposition"] = 'attachment; filename="hacksprint-shortlist-template.xlsx"'
     return response
 

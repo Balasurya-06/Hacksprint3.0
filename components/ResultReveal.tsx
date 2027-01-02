@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { formatIST, useResults, type ResultTeam } from "@/lib/useResults";
 
@@ -15,29 +16,40 @@ export default function ResultReveal({ preview = false }: { preview?: boolean })
   const { data, error, published: live, revealAt, due, msLeft } = useResults(preview ? "admin/results/preview" : "results");
   const titleId = preview ? undefined : "results-title";
 
+  const [query, setQuery] = useState("");
+  const [replay, setReplay] = useState(0);
   if (live && data) {
+    const needle = query.trim().toLowerCase();
+    const matches = (team: ResultTeam) => `${team.code} ${team.name}`.toLowerCase().includes(needle);
+    const finalists = data.shortlisted.filter(matches);
+    const reserves = data.waitlist.filter(matches);
     return (
       <Shell preview={preview} titleId={titleId}>
         <div className="hs-container rr-board">
-          <p className="hs-eyebrow">
-            <span className="rr-live rr-live-on" aria-hidden="true" />
-            {preview ? "Preview · as the public will see it" : "Final round results are live"}
-          </p>
-          <h2 id={titleId} className="hs-title hs-title--xl">
-            Meet the <span className="hs-accent">finalists.</span>
-          </h2>
-          <p className="rr-lead">
-            Congratulations to all <b>{data.shortlisted.length} teams</b> shortlisted for the HackSprint 3.0 final round. Once your email is registered, sign in to confirm your seat.
-          </p>
-          <TeamGrid teams={data.shortlisted} />
-          {data.shortlisted.length === 0 && <p className="rr-hint">No shortlisted teams have been added yet.</p>}
-          {data.waitlist.length > 0 && (
-            <>
-              <h3 className="rr-wait-title">Waitlist</h3>
-              <p className="rr-hint">If a shortlisted team doesn&apos;t confirm by the payment deadline, we&apos;ll contact these teams in order.</p>
-              <TeamGrid teams={data.waitlist} waitlist />
-            </>
-          )}
+          <header className="rr-poster">
+            <div>
+              <p>HackSprint 3.0 &nbsp; / &nbsp; {preview ? "Admin preview" : "Results live"}</p>
+              <h2 id={titleId}>Final round<span>Lineup</span></h2>
+            </div>
+            <div className="rr-count"><strong>{String(data.shortlisted.length).padStart(2, "0")}</strong>Finalists</div>
+          </header>
+          <div className="rr-tools">
+            <input type="search" aria-label="Search by team name or ID" placeholder="Find your team by name or ID" value={query} onChange={(e) => setQuery(e.target.value)} />
+            {preview && <button type="button" onClick={() => setReplay((n) => n + 1)}>Replay reveal</button>}
+          </div>
+          <div key={replay}>
+            {finalists.length > 0 && <TeamGrid teams={finalists} />}
+            {!finalists.length && !reserves.length && <p className="rr-hint" role="status">
+              {query.trim() ? "No matching teams. Check the name or ID." : "No teams have been added yet."}
+            </p>}
+            {reserves.length > 0 && (
+              <>
+                <h3 className="rr-wait-title">Waitlist</h3>
+                <p className="rr-hint">If a place opens up, we&apos;ll contact these teams in order.</p>
+                <TeamGrid teams={reserves} waitlist />
+              </>
+            )}
+          </div>
           {!preview && (
             <Link href="/portal" className="rr-go rr-go--link">
               Participant login <span aria-hidden="true">→</span>
@@ -152,8 +164,8 @@ function Shell({ preview, titleId, children }: { preview: boolean; titleId?: str
 function TeamGrid({ teams, waitlist = false }: { teams: ResultTeam[]; waitlist?: boolean }) {
   return (
     <ul className={`rr-teams ${waitlist ? "rr-teams--wait" : ""}`}>
-      {teams.map((t) => (
-        <li key={t.code}>
+      {teams.map((t, i) => (
+        <li key={t.code} style={{ animationDelay: `${Math.min(i, 12) * 55}ms` }}>
           <code>{waitlist ? "Waitlist" : "Finalist"} &nbsp; / &nbsp; {t.code}</code>
           <b>{t.name}</b>
           {t.track && <span>{t.track}</span>}

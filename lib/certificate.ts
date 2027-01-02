@@ -45,9 +45,115 @@ function loadImage(src: string) {
   });
 }
 
+async function drawFirstRound(ctx: CanvasRenderingContext2D, c: CertificateData) {
+  const body = cssFont("--font-inter", "Arial, sans-serif");
+  const mono = cssFont("--font-jetbrains", "monospace");
+  const red = "#be1628";
+  const ink = "#33191e";
+  const paths = ["Sponsor/kahe-certificate", "Sponsor/meta-certificate", "3.0", "Sponsor/vygron", "Sponsor/cyberwave", "Sponsor/vimani"];
+  const [logos] = await Promise.all([
+    Promise.all(paths.map((path) => loadImage(`/${path}.png`))),
+    document.fonts.load(`800 100px ${body}`),
+    document.fonts.load("128px Allura", c.name),
+    document.fonts.load(`500 36px ${body}`),
+    document.fonts.load(`700 26px ${mono}`),
+  ]);
+  if (logos.some((img) => !img)) throw new Error("Certificate logo unavailable");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, CERT_W, CERT_H);
+
+  // Fixed coordinates keep the printed network identical on every download.
+  function network(x: number, y: number, rows: number, step: number) {
+    const nodes = Array.from({ length: rows * 3 }, (_, i) => ({
+      x: x + (i % 3) * 108 + Math.sin(i * 7) * 42,
+      y: y + Math.floor(i / 3) * step + Math.cos(i * 5) * 48,
+    }));
+    ctx.strokeStyle = "#dcd4d5";
+    ctx.lineWidth = 1.6;
+    for (const [i, a] of nodes.entries()) {
+      for (const b of nodes.slice(i + 1)) {
+        if (Math.hypot(a.x - b.x, a.y - b.y) > 205) continue;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = i % 5 ? "#b7a8ab" : red;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, i % 5 ? 4 : 6, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
+  network(-46, -30, 14, 119);
+  network(1910, 930, 6, 110);
+  const logo = (i: number, x: number, y: number, w: number, h: number) => {
+    const img = logos[i]!;
+    const scale = Math.min(w / img.width, h / img.height);
+    const dw = img.width * scale, dh = img.height * scale;
+    ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  };
+  logo(0, 265, 32, 554, 215);
+  ctx.fillStyle = "#dfd5d6";
+  ctx.fillRect(842, 70, 2, 140);
+  logo(1, 870, 22, 238, 238);
+
+  const tab = ctx.createLinearGradient(1490, 0, 1860, 410);
+  tab.addColorStop(0, "#ff3840");
+  tab.addColorStop(1, "#aa001b");
+  ctx.fillStyle = tab;
+  ctx.beginPath();
+  ctx.roundRect(1490, -30, 372, 484, [0, 0, 186, 186]);
+  ctx.fill();
+  logo(2, 1510, 70, 332, 185);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#fff";
+  ctx.font = `700 30px ${mono}`;
+  ctx.fillText("ROUND  01", 1676, 312);
+
+  ctx.textAlign = "left";
+  const text = (value: string, y: number, size: number, weight: number, color = "#191518") => {
+    ctx.font = `${weight} ${size}px ${body}`;
+    ctx.fillStyle = color;
+    ctx.fillText(value, 275, y, 1490);
+  };
+  text("CERTIFICATE", 377, 108, 800);
+  text("OF PARTICIPATION", 484, 108, 800);
+  text("This certifies that", 584, 39, 700, red);
+  ctx.fillStyle = ink;
+  let size = 132;
+  do {
+    ctx.font = `${size}px Allura, "Segoe Script", cursive`;
+    size -= 2;
+  } while (size >= 64 && ctx.measureText(c.name).width > 1450);
+  ctx.fillText(c.name, 275, 713, 1450);
+  text(`of Team ${c.team_name}`, 809, 43, 700, red);
+  text("participated in the first round of HackSprint 3.0 (idea submission),", 899, 38, 500);
+  text("organised by Karpagam Academy of Higher Education and the Metaverse", 953, 38, 500);
+  text("Students Community in November and December 2026.", 1007, 38, 500);
+
+  ctx.fillStyle = "#eadadd";
+  ctx.fillRect(275, 1070, 1575, 2);
+  text("SPONSORS", 1140, 24, 700);
+  ctx.save();
+  ctx.filter = "brightness(0)";
+  logo(3, 275, 1166, 168, 125);
+  ctx.restore();
+  ctx.font = `800 10px ${body}`;
+  ctx.fillStyle = "#000";
+  ctx.fillText("AI & AUTOMATION SOLUTIONS", 286, 1310, 146);
+  ctx.fillStyle = "#070d1a";
+  ctx.beginPath();
+  ctx.roundRect(488, 1183, 322, 110, 14);
+  ctx.fill();
+  logo(4, 501, 1193, 296, 90);
+  logo(5, 853, 1193, 310, 90);
+  drawVerification(ctx, c, mono, ink, "#65464a");
+}
+
 export async function drawCertificate(canvas: HTMLCanvasElement, c: CertificateData) {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("no canvas");
+  if (c.round === "first") return drawFirstRound(ctx, c);
   const display = cssFont("--font-anton", "Impact, sans-serif");
   const body = cssFont("--font-inter", "system-ui, sans-serif");
   const mono = cssFont("--font-jetbrains", "monospace");
@@ -166,6 +272,11 @@ export async function drawCertificate(canvas: HTMLCanvasElement, c: CertificateD
   ctx.fillText("Department of Computer Science & Engineering", 150, 1236);
   ctx.fillText("and the Metaverse Students Association, KAHE", 150, 1278);
 
+  drawVerification(ctx, c, mono, INK, SOFT);
+}
+
+function drawVerification(ctx: CanvasRenderingContext2D, c: CertificateData, mono: string, ink: string, muted: string) {
+  const body = cssFont("--font-inter", "system-ui, sans-serif");
   const url = `${SITE}/verify?code=${c.code}`;
   const qr = qrcode(0, "M");
   qr.addData(url);
@@ -177,12 +288,12 @@ export async function drawCertificate(canvas: HTMLCanvasElement, c: CertificateD
   const qy = 1118;
   ctx.fillStyle = "#fff";
   ctx.fillRect(qx - 16, qy - 16, size + 32, size + 32);
-  ctx.fillStyle = INK;
+  ctx.fillStyle = ink;
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) ctx.fillRect(qx + x * cell, qy + y * cell, cell, cell);
   ctx.textAlign = "right";
   ctx.font = `700 26px ${mono}`;
   ctx.fillText(c.code, qx - 44, qy + size - 46);
   ctx.font = `500 24px ${body}`;
-  ctx.fillStyle = SOFT;
+  ctx.fillStyle = muted;
   ctx.fillText("Scan to check this certificate", qx - 44, qy + size - 10);
 }

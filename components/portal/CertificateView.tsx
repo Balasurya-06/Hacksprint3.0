@@ -1,5 +1,6 @@
 "use client";
 
+import "@fontsource/allura/400.css";
 import { useEffect, useRef, useState } from "react";
 import { CERT_H, CERT_W, drawCertificate, type CertificateData } from "@/lib/certificate";
 

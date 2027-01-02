@@ -100,7 +100,7 @@ def latest_submission(member: Member) -> PaymentSubmission | None:
 def results_payload(cfg: SiteConfig, *, preview: bool = False) -> dict:
     """The full list once results are live (or for the admin preview). Before that: only the time, never a name."""
     live = preview or cfg.results_live()
-    teams = list(Team.objects.exclude(status=Team.Status.WITHDRAWN).order_by("code")) if live else []
+    teams = list(Team.objects.exclude(status=Team.Status.WITHDRAWN).order_by("pk")) if live else []
 
     def rows(status):
         return [{"code": t.code, "name": t.name, "track": t.track} for t in teams if t.status == status]
