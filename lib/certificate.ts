@@ -116,20 +116,22 @@ async function drawFirstRound(ctx: CanvasRenderingContext2D, c: CertificateData)
     ctx.fillStyle = color;
     ctx.fillText(value, 275, y, 1490);
   };
-  text("CERTIFICATE", 377, 108, 800);
-  text("OF PARTICIPATION", 484, 108, 800);
-  text("This certifies that", 584, 39, 700, red);
+  text("CERTIFICATE", 329, 92, 800);
+  text("OF PARTICIPATION", 421, 92, 800);
+  text("HackSprint 3.0  \u00b7  India\u2019s biggest national-level student hackathon", 493, 39, 700, red);
+  text("Organised by the Department of Computer Science and Engineering", 554, 34, 700);
+  text("and the Metaverse Student Association at Karpagam Academy of Higher Education.", 600, 33, 500, "#493c3e");
+  text("This certifies that", 671, 34, 600);
   ctx.fillStyle = ink;
   let size = 132;
   do {
     ctx.font = `${size}px Allura, "Segoe Script", cursive`;
     size -= 2;
   } while (size >= 64 && ctx.measureText(c.name).width > 1450);
-  ctx.fillText(c.name, 275, 713, 1450);
-  text(`of Team ${c.team_name}`, 809, 43, 700, red);
-  text("participated in the first round of HackSprint 3.0 (idea submission),", 899, 38, 500);
-  text("organised by Karpagam Academy of Higher Education and the Metaverse", 953, 38, 500);
-  text("Students Community in November and December 2026.", 1007, 38, 500);
+  ctx.fillText(c.name, 275, 790, 1450);
+  text(`of Team ${c.team_name}`, 878, 39, 700, red);
+  text("participated in the first round (idea submission) in November and December 2026.", 945, 35, 500);
+  text("Keep asking questions, testing ideas and building what comes next.", 1022, 33, 600, "#754048");
 
   ctx.fillStyle = "#eadadd";
   ctx.fillRect(275, 1070, 1575, 2);
