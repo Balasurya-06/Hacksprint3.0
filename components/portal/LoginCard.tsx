@@ -172,7 +172,7 @@ export default function LoginCard({ onLoggedIn, initialError }: { onLoggedIn: ()
         )}
         {step === "login" && (
           <p className="ops-small">
-            Have the old shared password? It no longer opens the portal. Use &quot;First time here?&quot; once to verify your email. Not sure if you made it? <Link className="ops-link" href="/#results">See the results</Link>.
+            Have the old shared password? It no longer opens the portal. Use &quot;First time here?&quot; once to verify your email. Not sure if you made it? <Link className="ops-link" href="/shortlisted">See shortlisted teams</Link>.
           </p>
         )}
       </form>

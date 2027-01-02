@@ -708,6 +708,17 @@ class FirstRoundCertificateTests(Base):
         self.assertEqual((data["downloaded"], data["teams"], data["latest"][0]["name"]), (1, 1, "Divya R"))
         self.assertEqual((data["responses"], data["average"], data["latest"][0]["improve"]), (1, 5, "More time"))  # latest answer wins
         self.assertEqual(me.get(f"/api/certificates/{code}").json()["round"], "first")
+        entries = admin.get("/api/admin/audit?q=certificate_generated").json()["entries"]
+        self.assertEqual(len(entries), 2)  # repeats log events, downloads and verification do not
+        self.assertEqual([e["detail"]["created"] for e in entries], [False, True])
+        for entry in entries:
+            self.assertEqual(entry["action"], "first_round_certificate_generated")
+            self.assertEqual(entry["actor"], "anonymous")
+            self.assertEqual(entry["target"], "Divya R / Null Squad")
+            self.assertEqual(entry["detail"]["code"], code)
+            self.assertEqual(entry["detail"]["round"], "first")
+            self.assertTrue(entry["at"])
+        self.assertEqual(len(admin.get("/api/admin/audit?q=Null%20Squad").json()["entries"]), 2)
         self.assertEqual(admin.delete(f"/api/admin/first-round/{data['latest'][0]['id']}").status_code, 200)
         self.assertEqual(me.get(f"/api/certificates/{code}").status_code, 404)
 
@@ -720,6 +731,7 @@ class FirstRoundCertificateTests(Base):
         self.assertIs(r.json()["first_round_open"], False)
         self.assertEqual(self.post(self.c(), self.URL, self.ME).status_code, 403)
         self.assertEqual(FirstRoundCertificate.objects.count(), 0)
+        self.assertEqual(admin.get("/api/admin/audit?q=certificate_generated").json()["entries"], [])
         SiteConfig.objects.update(results_published=False)  # the switch doesn't depend on the results
         self.post(admin, "/api/admin/event", {"first_round_open": True}, method="patch")
         self.assertIs(admin.get("/api/admin/first-round").json()["open"], True)
@@ -766,6 +778,8 @@ class EventDayTests(Base):
         self.assertEqual(self.post(me, "/api/me/feedback", {"rating": 5}).status_code, 403)
         self.check_in()
         self.assertEqual(me.get("/api/me/certificate").status_code, 403)  # feedback first
+        admin = self.login_staff()
+        self.assertEqual(admin.get("/api/admin/audit?q=certificate_generated").json()["entries"], [])
         self.assertEqual(self.post(me, "/api/me/feedback", {"rating": 9}).status_code, 400)
         self.assertEqual(self.post(me, "/api/me/feedback", {"rating": 5, "liked": "Mentors"}).status_code, 200)
         cert = me.get("/api/me/certificate").json()
@@ -775,6 +789,19 @@ class EventDayTests(Base):
         self.assertEqual(public["name"], "Arun Kumar")
         self.assertNotIn("email", public)
         self.assertEqual(self.c().get("/api/certificates/HS3C-NOPE").status_code, 404)
+        entries = admin.get("/api/admin/audit?q=certificate_generated").json()["entries"]
+        self.assertEqual(len(entries), 2)
+        self.assertEqual([e["detail"]["created"] for e in entries], [False, True])
+        for entry in entries:
+            self.assertEqual(entry["action"], "certificate_generated")
+            self.assertEqual(entry["actor"], "member:arun@example.com")
+            self.assertEqual(entry["target"], "arun@example.com")
+            self.assertEqual(entry["detail"]["code"], cert["code"])
+            self.assertEqual(entry["detail"]["name"], self.lead.name)
+            self.assertEqual(entry["detail"]["team_name"], self.team.name)
+            self.assertEqual(entry["detail"]["round"], "final")
+        self.assertEqual(me.get("/api/admin/audit").status_code, 401)
+        self.assertEqual(self.login_staff("gate1", "another-long-password-123").get("/api/admin/audit").status_code, 403)
         self.assertEqual(self.login_staff().get("/api/admin/feedback").json()["average"], 5)
 
     def test_backup_and_speed_are_admin_only(self):

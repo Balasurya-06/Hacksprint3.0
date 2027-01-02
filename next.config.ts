@@ -21,6 +21,7 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
         ],
       },
+      { source: "/webinar", headers: [{ key: "Permissions-Policy", value: "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()" }] },
       /* Portal & console: never framed; camera only for the gate scanner. */
       {
         source: "/portal",

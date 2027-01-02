@@ -30,8 +30,10 @@ export default function AuditTab() {
       <div className="ops-toolbar">
         <input className="ops-input" placeholder="Filter by person, action or target (e.g. payment_verify, arun@…)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter" />
         <button className="ops-btn" onClick={() => load(q)}>↻</button>
+        <button className="ops-btn" onClick={() => setQ("certificate")} aria-pressed={q === "certificate"}>Certificates</button>
+        {q && <button className="ops-btn" onClick={() => setQ("")}>Clear filter</button>}
       </div>
-      <p className="ops-small" style={{ marginBottom: 12 }}>Every login, payment decision, edit and check-in is recorded here (latest 400). Entries can&apos;t be edited or deleted from the console.</p>
+      <p className="ops-small" style={{ marginBottom: 12 }}>Every login, payment decision, edit, check-in and certificate generation is recorded here (latest 400). Certificate entries include repeat requests. Entries can&apos;t be edited or deleted from the console.</p>
       {!rows ? <div className="ops-spinner" /> : (
         <div className="ops-table-wrap">
           <table className="ops-table ops-table--cards">
