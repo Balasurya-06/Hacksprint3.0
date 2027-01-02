@@ -56,7 +56,7 @@ export function ImportModal({ onClose, onDone, results = false }: { results?: bo
 
   return (
     <Modal title={results ? "Import announcement list" : "Import team members"} onClose={onClose} wide>
-      <div className="ops-form">
+      <div className="ops-form ops-import">
         <div className="ops-alert">
           {results
             ? "Use exactly three columns. Team ID, Team Name and College Name are required for each shortlisted team."
@@ -77,7 +77,7 @@ export function ImportModal({ onClose, onDone, results = false }: { results?: bo
               </ul>
             )}
             {result.errors.length === 0 && (
-              <div className="ops-table-wrap" style={{ maxHeight: 260, overflow: "auto" }}>
+              <div className="ops-table-wrap ops-import-list" tabIndex={0} aria-label="Teams to import">
                 <table className="ops-table ops-table--cards">
                   <thead><tr><th>Team ID</th><th>Team Name</th><th>{results ? "College Name" : "Members"}</th></tr></thead>
                   <tbody>{result.preview.map((p) => (
@@ -92,7 +92,7 @@ export function ImportModal({ onClose, onDone, results = false }: { results?: bo
             )}
           </>
         )}
-        <div className="ops-actions" style={{ justifyContent: "flex-end" }}>
+        <div className="ops-actions ops-import-actions">
           <button className="ops-btn" onClick={onClose}>Cancel</button>
           <button className="ops-btn" disabled={!file || busy} onClick={() => send(true)}>{busy ? "Checking…" : "Check file"}</button>
           <button className="ops-btn ops-btn--primary" disabled={!file || busy || !result || result.errors.length > 0} onClick={() => send(false)}>Import</button>

@@ -187,7 +187,42 @@ body:has(.ops-shell) .chatbot { display: none; }
 .ops-dots i.rejected { background: #ff7a70; }
 
 /* Modal */
-.ops-modal { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.75); backdrop-filter: blur(4px); }
+body:has(dialog.ops-modal[open]) { overflow: hidden; }
+dialog.ops-modal {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  padding: clamp(10px, 2vw, 16px);
+  border: 0;
+  color: inherit;
+  background: transparent;
+}
+dialog.ops-modal[open] { display: grid; place-items: center; grid-template-columns: minmax(0, 1fr); }
+dialog.ops-modal::backdrop { background: rgb(0 0 0 / 75%); backdrop-filter: blur(4px); }
+.ops-import { grid-template-columns: minmax(0, 1fr); }
+.ops-import > * { min-width: 0; }
+.ops-import-list { max-height: clamp(160px, 36dvh, 440px); overflow: auto; overscroll-behavior: contain; }
+.ops-import-list code { white-space: nowrap; }
+.ops-import-list td { overflow-wrap: anywhere; }
+.ops-import .ops-import-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  justify-content: flex-end;
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+  background: #0f0f0f;
+  box-shadow: 0 24px #0f0f0f;
+}
+@media (max-width: 520px) {
+  .ops-import-actions .ops-btn { flex: 1 1 auto; padding-inline: 8px; }
+  .ops-import-list td[data-label="Team ID"] code { white-space: normal; }
+}
 .ops-modal-card { width: min(560px, 100%); max-height: 90vh; overflow: auto; padding: 24px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: #0f0f0f; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7); }
 
 /* Check-in */
@@ -348,7 +383,6 @@ body:has(.ops-app) .site-main { min-height: 100vh; }
   .ops-grid--2 > .ops-card + .ops-card { margin-top: 0; }
   .ops-check input { flex-shrink: 0; }
   .ops-content .hs-eyebrow { flex-wrap: wrap; white-space: normal; }
-  .ops-modal { padding: 10px; }
   .ops-modal-card { padding: 18px 16px; max-height: 92dvh; }
 }
 @media (max-width: 520px) {

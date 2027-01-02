@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 export type Role = "admin" | "coordinator";
 export type StaffUser = { username: string; display_name: string; role: Role; permissions: string[] };
@@ -95,13 +95,14 @@ export function TeamBadge({ status }: { status: TeamStatus }) {
 }
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
   return (
-    <div className="ops-modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <dialog ref={dialog} className="ops-modal" onCancel={onClose} aria-label={title} onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="ops-modal-card" style={wide ? { width: "min(820px, 100%)" } : undefined}>
         <div className="ops-card-head">
           <h2 className="ops-h2">{title}</h2>
@@ -111,7 +112,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
         </div>
         {children}
       </div>
-    </div>
+    </dialog>
   );
 }
 
